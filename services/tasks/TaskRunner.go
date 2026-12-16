@@ -317,6 +317,14 @@ func (t *TaskRunner) run() {
 		}
 	}
 
+	if t.Inventory.Type == db.InventoryFile && t.Inventory.Inventory == server.BCCInventoryPath && server.BCCVariable(t.Template) != nil {
+		if err = t.prepareBCC(); err != nil {
+			t.Log("BCC inventory refresh failed. Check the account, permissions and selected hosts.")
+			t.SetStatus(task_logger.TaskFailStatus)
+			return
+		}
+	}
+
 	err = t.job.Run(username, incomingVersion, t.Alias)
 
 	// Remote jobs only dispatch the task to a runner; their completion is
@@ -783,4 +791,28 @@ func (t *TaskRunner) loadHostConfigs() (err error) {
 	}
 
 	return
+}
+
+func (t *TaskRunner) prepareBCC() error {
+	job, ok := t.job.(*LocalExecutor)
+	var answers map[string]json.RawMessage
+	var selection string
+	if !ok || json.Unmarshal([]byte(t.Task.Environment), &answers) != nil || json.Unmarshal(answers["target"], &selection) != nil {
+		return errors.New("BCC requires a local runner and explicit targets")
+	}
+	account := server.BCCAccount(server.BCCVariable(t.Template).Values, selection)
+	if account == "" {
+		return errors.New("unknown BCC account")
+	}
+	raw, err := server.ReadBCC(context.Background(), t.pool.store, t.Template.ProjectID, account)
+	if err != nil {
+		return err
+	}
+	inventory, err := server.BCCSelection(raw, account, selection)
+	if err != nil {
+		return err
+	}
+	job.Inventory.Type = db.InventoryStaticYaml
+	job.Inventory.Inventory = inventory
+	return nil
 }

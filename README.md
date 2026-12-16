@@ -1,5 +1,7 @@
 # Semaphore UI
 
+**百度云 BCC 二开版** · [构建镜像、替换旧容器、配置 BAIDU_ACCOUNT 和回滚](ansible/README.md)
+
 Modern UI for Ansible, Terraform/OpenTofu/Terragrunt, PowerShell and other DevOps tools.
 <!--
 [![](https://img.shields.io/github/license/semaphoreui/semaphore)](LICENSE)

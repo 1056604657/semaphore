@@ -1,0 +1,8 @@
+---
+- name: Show the selected BCC instances without connecting to them
+  hosts: "{{ target }}"
+  gather_facts: false
+  tasks:
+    - name: Print inventory name and private IP
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }} {{ ansible_host }}"

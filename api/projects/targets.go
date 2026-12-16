@@ -4,20 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/semaphoreui/semaphore/api/helpers"
 	"github.com/semaphoreui/semaphore/db"
 	"github.com/semaphoreui/semaphore/pkg/common_errors"
+	"github.com/semaphoreui/semaphore/services/server"
 )
 
 type targetHost struct {
@@ -39,7 +37,7 @@ func (c *TaskController) GetTargets(w http.ResponseWriter, r *http.Request) {
 			if option.Value != group {
 				continue
 			}
-			groups, err := c.readTargets(r.Context(), tpl)
+			groups, err := c.readTargets(r.Context(), tpl, strings.TrimPrefix(group, "account_"))
 			if err != nil {
 				helpers.WriteError(w, err)
 				return
@@ -78,7 +76,7 @@ func (c *TaskController) validateTargets(ctx context.Context, tpl db.Template, t
 		if task.InventoryID != nil && (tpl.InventoryID == nil || *task.InventoryID != *tpl.InventoryID) {
 			return invalid
 		}
-		groups, err := c.readTargets(ctx, tpl)
+		groups, err := c.readTargets(ctx, tpl, server.BCCAccount(v.Values, selected))
 		if err != nil {
 			return err
 		}
@@ -107,10 +105,10 @@ func (groups targetInventory) containsSelection(options []db.SurveyVarEnumValue,
 }
 
 // Run only a trusted administrator mount, never arbitrary repository code.
-func (c *TaskController) readTargets(ctx context.Context, tpl db.Template) (targetInventory, error) {
+func (c *TaskController) readTargets(ctx context.Context, tpl db.Template, account string) (targetInventory, error) {
 	root := os.Getenv("SEMAPHORE_TARGET_ROOT")
 	invalid := common_errors.NewValidationError("Cannot load target inventory")
-	if !filepath.IsAbs(root) || tpl.App != db.AppAnsible || tpl.InventoryID == nil {
+	if tpl.App != db.AppAnsible || tpl.InventoryID == nil {
 		return nil, invalid
 	}
 	inv, err := c.store.GetInventory(tpl.ProjectID, *tpl.InventoryID)
@@ -123,23 +121,20 @@ func (c *TaskController) readTargets(ctx context.Context, tpl db.Template) (targ
 	default:
 		return nil, common_errors.NewValidationError("Inventory is busy, retry shortly")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
-	dir := filepath.Join(root, fmt.Sprint(inv.ProjectID), fmt.Sprint(inv.ID))
-	cmd := exec.CommandContext(ctx, "python3", "cloud.py", "--list")
-	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "PYTHONDONTWRITEBYTECODE=1"}
-	cmd.WaitDelay = time.Second
-	out, err := cmd.StdoutPipe()
-	if err != nil || cmd.Start() != nil {
-		return nil, invalid
+	var raw []byte
+	if inv.Inventory == server.BCCInventoryPath && server.BCCVariable(tpl) != nil {
+		if account == "" {
+			return nil, invalid
+		}
+		raw, err = server.ReadBCC(ctx, c.store, tpl.ProjectID, account)
+	} else {
+		if !filepath.IsAbs(root) {
+			return nil, invalid
+		}
+		dir := filepath.Join(root, fmt.Sprint(inv.ProjectID), fmt.Sprint(inv.ID))
+		raw, err = server.InventoryOutput(ctx, dir, []string{"cloud.py", "--list"}, nil)
 	}
-	const maxBytes = 32 << 20
-	raw, err := io.ReadAll(io.LimitReader(out, maxBytes+1))
-	if err != nil || len(raw) > maxBytes {
-		cancel()
-	}
-	if waitErr := cmd.Wait(); waitErr != nil || err != nil || len(raw) > maxBytes || ctx.Err() != nil {
+	if err != nil {
 		return nil, invalid
 	}
 	var groups targetInventory
