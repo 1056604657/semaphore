@@ -65,6 +65,7 @@
               <v-col cols="7">
                 <v-select
                   v-model="editedVar.target"
+                  :disabled="editedVar.type === 'hosts'"
                   :label="$t('survey_var_target')"
                   :items="varTargets"
                   item-value="id"
@@ -76,7 +77,7 @@
             </v-row>
 
             <v-card
-              v-if="editedVar.type === 'enum' || editedVar.type === 'select'"
+              v-if="['enum', 'select', 'hosts'].includes(editedVar.type)"
               style="background: var(--highlighted-card-bg-color)"
               class="mb-4 pt-3"
             >
@@ -137,6 +138,7 @@
                 </div>
 
                 <v-select
+                  v-if="editedVar.type !== 'hosts'"
                   v-model="editedVar.default_value"
                   :label="$t('default_value')"
                   :items="editedValues"
@@ -195,6 +197,7 @@
           <v-checkbox
             :label="$t('required')"
             v-model="editedVar.required"
+            :disabled="editedVar.type === 'hosts'"
             v-if="editedVar != null"
             class="ml-1"
           />
@@ -268,14 +271,15 @@ export default {
   },
   props: {
     vars: Array,
+    allowHosts: Boolean,
     // A workflow survey can not hold a secret: the run stores its answers in
     // clear. The template form keeps the full list.
     allowSecret: { type: Boolean, default: true },
   },
   computed: {
     availableVarTypes() {
-      if (this.allowSecret) return this.varTypes;
-      return this.varTypes.filter((t) => t.id !== 'secret');
+      return this.varTypes.filter((t) => (this.allowSecret || t.id !== 'secret')
+        && (this.allowHosts || t.id !== 'hosts'));
     },
   },
   watch: {
@@ -289,13 +293,17 @@ export default {
           return;
         }
 
+        if (newType === 'hosts') {
+          this.$set(this.editedVar, 'required', true);
+          this.$set(this.editedVar, 'target', '');
+        }
         if (newType === 'select') {
           this.$set(this.editedVar, 'default_value', []);
         } else {
           this.$set(this.editedVar, 'default_value', '');
         }
 
-        const isNotListType = newType !== 'enum' && newType !== 'select';
+        const isNotListType = !['enum', 'select', 'hosts'].includes(newType);
         if (isNotListType) {
           this.editedValues = [];
           this.editedVar.values = this.editedValues;
@@ -327,6 +335,10 @@ export default {
         {
           id: 'secret',
           name: 'Secret',
+        },
+        {
+          id: 'hosts',
+          name: this.$t('pickHosts'),
         },
         {
           id: 'enum',
@@ -403,10 +415,18 @@ export default {
 
       const typeLabel = this.editedVar.type === 'select' ? 'Select' : 'Enumeration';
 
-      if (this.editedVar.type === 'enum' || this.editedVar.type === 'select') {
+      if (['enum', 'select', 'hosts'].includes(this.editedVar.type)) {
         if (this.editedValues.length === 0) {
           this.formError = `${typeLabel} must have values.`;
           return;
+        }
+
+        if (this.editedVar.type === 'hosts') {
+          this.editedVar.required = true;
+          if (this.editedValues.some((v) => !/^account_[a-zA-Z0-9_.-]+$/.test(v.value))) {
+            this.formError = this.$t('accountGroupError');
+            return;
+          }
         }
 
         const uniq = new Set(this.editedValues.map((v) => v.name));

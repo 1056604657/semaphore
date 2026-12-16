@@ -1,0 +1,24 @@
+name: semaphore-target
+services:
+  semaphore:
+    image: semaphoreui/semaphore:v2.20.26
+    ports:
+      - "127.0.0.1:13000:3000"
+    environment:
+      SEMAPHORE_DB_DIALECT: sqlite
+      SEMAPHORE_ADMIN: admin
+      SEMAPHORE_ADMIN_PASSWORD: ${SEMAPHORE_ADMIN_PASSWORD:?Set a local admin password}
+      SEMAPHORE_ACCESS_KEY_ENCRYPTION: ${SEMAPHORE_ACCESS_KEY_ENCRYPTION:?Set a random 32-byte base64 key}
+      SEMAPHORE_TARGET_ROOT: /targets
+      SEMAPHORE_IMPORT_PROJECT_FILE: /demo/project.json
+    volumes:
+      - ../../bin/semaphore:/usr/local/bin/semaphore:ro
+      - ./project.json:/demo/project.json:ro
+      - ./preview.yml:/demo/preview.yml:ro
+      - ./cloud.py:/demo/cloud.py:ro
+      - ./cloud.py:/targets/1/1/cloud.py:ro
+      - config:/etc/semaphore
+      - data:/var/lib/semaphore
+volumes:
+  config:
+  data:

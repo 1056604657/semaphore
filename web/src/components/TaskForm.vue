@@ -64,8 +64,17 @@
 
     <div v-for="(v) in template.survey_vars || []" :key="v.name">
 
+      <TargetPicker
+        v-if="v.type === 'hosts'"
+        :variable="v"
+        :project-id="projectId"
+        :template-id="template.id"
+        :inventory-id="inventory_id"
+        v-model="editedEnvironment[v.name]"
+      />
+
       <v-text-field
-        v-if="v.type === 'secret'"
+        v-else-if="v.type === 'secret'"
         :label="v.title"
         :hint="v.description"
         v-model="editedSecretEnvironment[v.name]"
@@ -197,6 +206,7 @@
 
 import ItemFormBase from '@/components/ItemFormBase';
 import axios from 'axios';
+import TargetPicker from '@/components/TargetPicker.vue';
 import ArgsPicker from '@/components/ArgsPicker.vue';
 import AppFieldsMixin from '@/components/AppFieldsMixin';
 import TaskParamsAnsibleForm from '@/components/TaskParamsAnsibleForm.vue';
@@ -216,6 +226,7 @@ export default {
     TaskParamsAnsibleForm,
     TaskParamsTerraformForm,
     ArgsPicker,
+    TargetPicker,
   },
 
   data() {
@@ -478,6 +489,7 @@ export default {
     normalizeSelectValues() {
       if (!this.template || !this.template.survey_vars) return;
       this.template.survey_vars.forEach((sv) => {
+        if (sv.type === 'hosts') this.$set(this.editedEnvironment, sv.name, null);
         if (sv.type !== 'select') return;
         const cur = this.editedEnvironment[sv.name];
         if (cur == null || cur === '') {

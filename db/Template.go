@@ -100,6 +100,7 @@ const (
 	SurveyVarInt    SurveyVarType = "int"
 	SurveyVarEnum   SurveyVarType = "enum"
 	SurveyVarText   SurveyVarType = "text"
+	SurveyVarHosts  SurveyVarType = "hosts"
 	SurveyVarSelect SurveyVarType = "select"
 	// SurveyVarSecret is entered hidden and delivered to the task as a secret;
 	// it is never stored on the task and never fed from workflow outputs.
@@ -510,6 +511,19 @@ func (tpl *Template) Validate() error {
 	}
 
 	for _, v := range tpl.SurveyVars {
+		if v.Type == SurveyVarHosts {
+			override, err := tpl.CanOverrideInventory()
+			if tpl.App != AppAnsible || tpl.InventoryID == nil || err != nil || override ||
+				v.Target != SurveyVarTargetDefault || len(v.Values) == 0 || !v.Required ||
+				(v.DefaultValue != nil && v.DefaultValue.String() != "") {
+				return common_errors.NewValidationError("Host selection requires an Ansible template with a fixed inventory, required extra variable, account groups and no default")
+			}
+			for _, option := range v.Values {
+				if !strings.HasPrefix(option.Value, "account_") || option.Value == "account_" {
+					return common_errors.NewValidationError("Expected account_* inventory group")
+				}
+			}
+		}
 		switch v.Target {
 		case SurveyVarTargetDefault, SurveyVarTargetEnv:
 		default:

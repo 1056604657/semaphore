@@ -22,12 +22,14 @@ import (
 const maxTasksPageSize = 200
 
 type TaskController struct {
+	previewSlots    chan struct{}
 	store           db.Store
 	ansibleTaskRepo db.AnsibleTaskRepository
 }
 
 func NewTaskController(store db.Store, ansibleTaskRepo db.AnsibleTaskRepository) *TaskController {
 	return &TaskController{
+		previewSlots:    make(chan struct{}, 4),
 		store:           store,
 		ansibleTaskRepo: ansibleTaskRepo,
 	}
@@ -97,6 +99,10 @@ func (c *TaskController) AddTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err = c.validateTargets(r.Context(), tpl, taskObj); err != nil {
+		helpers.WriteError(w, err)
+		return
+	}
 	newTask, err := taskPool(r).AddTaskFrom(
 		r.Context(),
 		audit.TriggerAPI,

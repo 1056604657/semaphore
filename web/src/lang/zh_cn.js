@@ -1,4 +1,13 @@
 export default {
+  pickHosts: '选择主机',
+  targetRequired: '请至少勾选一台主机',
+  selectedHosts: '已选',
+  targetsUnavailable: '无法读取主机，请检查清单和预览脚本。',
+  hostOrIp: '搜索主机名或 IP',
+  noMatchingHosts: '没有匹配的主机',
+  applyHosts: '确认选择',
+  targetHostname: '主机名',
+  accountGroupError: '选项值须为 account_ 开头的账号组名。',
   checkInterval: '检查间隔',
   newCommitCheckInterval: '新提交检查间隔',
   schedule: '计划',

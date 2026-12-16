@@ -1509,7 +1509,7 @@ definitions:
         type: string
       type:
         type: string
-        enum: ["", int, enum, select, secret, text] # String => "", Integer => "int", Text (multiline) => "text"
+        enum: ["", int, enum, select, hosts, secret, text] # String => "", Integer => "int", Text (multiline) => "text"
         example: int
       target:
         type: string

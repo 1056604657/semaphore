@@ -1,4 +1,13 @@
 export default {
+  pickHosts: 'Choose hosts',
+  targetRequired: 'Select at least one host',
+  selectedHosts: 'Selected',
+  targetsUnavailable: 'Cannot load hosts. Check the inventory and preview script.',
+  hostOrIp: 'Hostname or IP',
+  noMatchingHosts: 'No matching hosts',
+  applyHosts: 'Use selection',
+  targetHostname: 'Hostname',
+  accountGroupError: 'Use account_* group names as values.',
   checkInterval: 'checkInterval',
   newCommitCheckInterval: 'New commit check interval',
   schedule: 'Schedule',

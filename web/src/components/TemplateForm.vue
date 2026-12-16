@@ -381,7 +381,11 @@
             </v-chip>
           </div>
 
-          <SurveyVars :vars="surveyVars" @change="setSurveyVars" />
+          <SurveyVars
+            :vars="surveyVars"
+            :allow-hosts="app === 'ansible'"
+            @change="setSurveyVars"
+          />
 
           <v-checkbox class="mt-0" v-model="item.allow_parallel_tasks">
             <template v-slot:label>
