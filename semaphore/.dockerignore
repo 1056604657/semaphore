@@ -1,2 +1,5 @@
 web/node_modules/
+deployment/company/.env
+deployment/company/known_hosts
+deployment/company/*.dump
 vendor/

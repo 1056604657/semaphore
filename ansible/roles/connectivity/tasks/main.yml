@@ -1,0 +1,21 @@
+---
+- name: 要求明确指定执行范围
+  ansible.builtin.assert:
+    that:
+      - ansible_limit | default('') | trim | length > 0
+    fail_msg: 请在 Limit 中填写主机名，或明确填写 managed 选择整个受管组。
+    quiet: true
+
+- name: 通过 SSH 核对实际用户（此步不依赖远端 Python）
+  ansible.builtin.raw: id -un
+  register: login_check
+  check_mode: false
+  changed_when: false
+
+- name: 拒绝使用其他身份执行日常任务
+  ansible.builtin.assert:
+    that: login_check.stdout | trim == 'ansible'
+    fail_msg: 当前连接用户应为 ansible，请核对清单及凭据。
+
+- name: 验证 Python 与 Ansible 模块可以正常工作
+  ansible.builtin.ping:

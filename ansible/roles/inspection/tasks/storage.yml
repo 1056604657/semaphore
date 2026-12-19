@@ -1,0 +1,21 @@
+---
+- name: "读取文件系统{{ disk_check.label }}使用率"
+  ansible.builtin.command: "df {{ disk_check.flag }} -x tmpfs -x devtmpfs"
+  environment:
+    LC_ALL: C
+  register: disk_report
+  check_mode: false
+  changed_when: false
+
+- name: "输出{{ disk_check.label }}使用率"
+  ansible.builtin.debug:
+    var: disk_report.stdout_lines
+
+- name: "列出{{ disk_check.label }}使用率达到阈值的文件系统"
+  ansible.builtin.debug:
+    msg: "告警（阈值 {{ inspection_disk_warn_percent }}%） {{ item }}"
+  loop: "{{ disk_report.stdout_lines[1:] }}"
+  when:
+    - item.split() | length >= 6
+    - item.split()[4] is match('^[0-9]+%$')
+    - item.split()[4] | replace('%', '') | int >= inspection_disk_warn_percent | int

@@ -1,0 +1,67 @@
+---
+- name: 采集系统、硬件和运行环境
+  ansible.builtin.setup:
+    gather_subset:
+      - "!all"
+      - min
+      - hardware
+      - service_mgr
+
+- name: 读取系统标识
+  ansible.builtin.command: cat /etc/os-release
+  register: os_release
+  check_mode: false
+  changed_when: false
+
+- name: 读取系统负载
+  ansible.builtin.command: cat /proc/loadavg
+  register: load_average
+  check_mode: false
+  changed_when: false
+
+- name: 读取文件系统使用率
+  ansible.builtin.include_tasks: storage.yml
+  loop:
+    - { label: 空间, flag: -Pk }
+    - { label: inode, flag: -Pi }
+  loop_control:
+    loop_var: disk_check
+
+- name: 核对系统服务及时间同步
+  ansible.builtin.include_tasks: services.yml
+
+- name: 读取所有已安装内核版本
+  ansible.builtin.command: rpm -q kernel-core --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}\n'
+  register: installed_kernels
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: 按需读取完整 RPM 清单，保留 epoch、release 和架构
+  ansible.builtin.package_facts:
+    manager: rpm
+  when:
+    - inspection_collect_packages | bool
+    - ansible_facts['os_family'] == 'RedHat'
+  no_log: true
+
+- name: 输出逐机巡检摘要
+  ansible.builtin.debug:
+    msg:
+      主机: "{{ inventory_hostname }}"
+      发行版: "{{ ansible_facts['distribution'] }}"
+      发行版版本: "{{ ansible_facts['distribution_version'] }}"
+      主版本: "{{ ansible_facts['distribution_major_version'] }}"
+      系统标识: "{{ os_release.stdout_lines | select('match', '^(ID|VERSION_ID)=') | list }}"
+      架构: "{{ ansible_facts['architecture'] }}"
+      运行内核: "{{ ansible_facts['kernel'] }}"
+      已安装内核: "{{ installed_kernels.stdout_lines if installed_kernels.rc | default(1) == 0 else '待核实' }}"
+      运行秒数: "{{ ansible_facts['uptime_seconds'] | default('未知') }}"
+      CPU线程数: "{{ ansible_facts['processor_vcpus'] | default('未知') }}"
+      负载: "{{ load_average.stdout.split()[:3] }}"
+      内存总量MiB: "{{ ansible_facts['memtotal_mb'] }}"
+      空闲内存MiB: "{{ ansible_facts['memfree_mb'] }}"
+      失败服务: "{{ failed_units.stdout_lines if failed_units.rc | default(1) == 0 else '待核实' }}"
+      时间同步: "{{ ntp_state.stdout if ntp_state.rc | default(1) == 0 else '待核实' }}"
+      RPM包名数量: "{{ ansible_facts['packages'] | length if ansible_facts['packages'] is defined else '未采集' }}"

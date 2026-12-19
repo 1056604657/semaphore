@@ -1,0 +1,9 @@
+---
+- name: 系统只读巡检
+  hosts: managed
+  gather_facts: false
+  remote_user: ansible
+  become: false
+  roles:
+    - role: ../roles/connectivity
+    - role: ../roles/inspection

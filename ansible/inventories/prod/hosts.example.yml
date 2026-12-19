@@ -1,0 +1,5 @@
+# 实际资产保存在内部 Inventory。
+managed:
+  hosts:
+    prod-web-01:
+      ansible_host: 198.51.100.10

@@ -1,0 +1,56 @@
+name: semaphore-ops
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: semaphore
+      POSTGRES_DB: semaphore
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run sh init.sh}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U semaphore -d semaphore"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  semaphore:
+    image: ${SEMAPHORE_IMAGE:-semaphoreui/semaphore:v2.20.26}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${SEMAPHORE_PORT:-3000}:3000"
+    environment:
+      SEMAPHORE_DB_DIALECT: postgres
+      SEMAPHORE_DB_HOST: postgres
+      SEMAPHORE_DB_PORT: "5432"
+      SEMAPHORE_DB: semaphore
+      SEMAPHORE_DB_USER: semaphore
+      SEMAPHORE_DB_PASS: ${POSTGRES_PASSWORD:?run sh init.sh}
+      SEMAPHORE_ADMIN: admin
+      SEMAPHORE_ADMIN_NAME: Operations
+      SEMAPHORE_ADMIN_EMAIL: admin@example.invalid
+      SEMAPHORE_ADMIN_PASSWORD: ${SEMAPHORE_ADMIN_PASSWORD:?run sh init.sh}
+      SEMAPHORE_ACCESS_KEY_ENCRYPTION: ${SEMAPHORE_ACCESS_KEY_ENCRYPTION:?run sh init.sh}
+      SEMAPHORE_DEFAULT_GLOBAL_RUNNERS_MODE: disable
+      SEMAPHORE_AUDIT_ENABLED: "true"
+      SEMAPHORE_AUDIT_INSTANCE_ID: ${SEMAPHORE_AUDIT_INSTANCE_ID:-ops-main}
+      ANSIBLE_HOST_KEY_CHECKING: "True"
+    volumes:
+      - semaphore_config:/etc/semaphore
+      - semaphore_data:/var/lib/semaphore
+      - ./ssh.conf:/etc/ssh/ssh_config.d/semaphore.conf:ro,Z
+      - ./known_hosts:/etc/ssh/company_known_hosts:ro,Z
+    healthcheck:
+      test: ["CMD", "curl", "--noproxy", "127.0.0.1", "-fsS", "http://127.0.0.1:3000/api/ping"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+
+volumes:
+  postgres_data:
+  semaphore_config:
+  semaphore_data:

@@ -1,0 +1,8 @@
+---
+- name: 验证 SSH、登录用户与 Python
+  hosts: managed
+  gather_facts: false
+  remote_user: ansible
+  become: false
+  roles:
+    - role: ../roles/connectivity

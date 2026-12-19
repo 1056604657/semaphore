@@ -1,5 +1,7 @@
 # Semaphore UI
 
+[百度云运维平台开发文档与进度](AGENTS/plans/v2.20.26/DEVELOPMENT.md) · [Docker 部署](deployment/company/README.md) · [Ansible 使用指南](../ansible/README.md)
+
 Modern UI for Ansible, Terraform/OpenTofu/Terragrunt, PowerShell and other DevOps tools.
 <!--
 [![](https://img.shields.io/github/license/semaphoreui/semaphore)](LICENSE)

@@ -1,0 +1,7 @@
+# 文档示例地址，复制为 hosts.yml 后替换。
+managed:
+  hosts:
+    test-web-01:
+      ansible_host: 192.0.2.10
+    test-web-02:
+      ansible_host: 192.0.2.11

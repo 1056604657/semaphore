@@ -1,0 +1,16 @@
+---
+- name: 查询 systemd 失败服务
+  ansible.builtin.command: systemctl list-units --type=service --state=failed --plain --no-legend --no-pager
+  register: failed_units
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  when: ansible_facts['service_mgr'] == 'systemd'
+
+- name: 查询系统时间同步状态
+  ansible.builtin.command: timedatectl show -p NTPSynchronized --value
+  register: ntp_state
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  when: ansible_facts['service_mgr'] == 'systemd'

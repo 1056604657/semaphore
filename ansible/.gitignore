@@ -1,0 +1,8 @@
+inventories/*/hosts.yml
+inventories/*/host_vars/
+*.retry
+*.pem
+.env
+.venv/
+.local/
+__pycache__/

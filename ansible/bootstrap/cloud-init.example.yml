@@ -1,0 +1,9 @@
+#cloud-config
+# 保留镜像默认救援用户。将示例行替换成受信任的公钥后再用于新机。
+users:
+  - default
+  - name: ansible
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - REPLACE_WITH_ANSIBLE_PUBLIC_KEY
