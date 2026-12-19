@@ -776,6 +776,11 @@ definitions:
         type: string
         maxLength: 200
         description: Non-secret usage description. Omit to preserve, send an empty string to clear.
+      remind_days:
+        type: integer
+        minimum: 0
+        maximum: 365
+        description: Calendar days before rotate_on to begin reminders. Defaults to 14 for new keys. Zero reminds on the planned day. Omit to preserve.
       rotate_on:
         type: string
         description: Rotation reminder date (YYYY-MM-DD). Omit to preserve, send an empty string to clear. Does not expire the key.
@@ -838,6 +843,11 @@ definitions:
         type: string
         maxLength: 200
         description: Non-secret usage description. Omit to preserve, send an empty string to clear.
+      remind_days:
+        type: integer
+        minimum: 0
+        maximum: 365
+        description: Calendar days before rotate_on to begin reminders. Defaults to 14 for new keys. Zero reminds on the planned day. Omit to preserve.
       rotate_on:
         type: string
         description: Rotation reminder date (YYYY-MM-DD). Omit to preserve, send an empty string to clear. Does not expire the key.

@@ -59,9 +59,10 @@ type AccessKey struct {
 
 	// Optional, non-secret management fields. A nil value on update preserves
 	// the existing field for older API clients. An empty string clears it.
-	Custodian *string `db:"custodian" json:"custodian,omitempty"`
-	Purpose   *string `db:"purpose" json:"purpose,omitempty"`
-	RotateOn  *string `db:"rotate_on" json:"rotate_on,omitempty"`
+	Custodian  *string `db:"custodian" json:"custodian,omitempty"`
+	Purpose    *string `db:"purpose" json:"purpose,omitempty"`
+	RemindDays *int    `db:"remind_days" json:"remind_days,omitempty"`
+	RotateOn   *string `db:"rotate_on" json:"rotate_on,omitempty"`
 
 	// Secret used internally, do not assign this field.
 	// You should use methods SerializeSecret to fill this field.
@@ -114,6 +115,9 @@ func (key *AccessKey) ValidateManagement() error {
 	}
 	if key.Purpose != nil && (utf8.RuneCountInString(*key.Purpose) > 200 || strings.ContainsRune(*key.Purpose, 0)) {
 		return fmt.Errorf("invalid purpose (maximum 200 characters)")
+	}
+	if key.RemindDays != nil && (*key.RemindDays < 0 || *key.RemindDays > 365) {
+		return fmt.Errorf("remind_days must be between 0 and 365")
 	}
 	if key.RotateOn != nil && *key.RotateOn != "" {
 		date, err := time.Parse(time.DateOnly, *key.RotateOn)

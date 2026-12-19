@@ -99,6 +99,11 @@ func (d *SqlDb) UpdateAccessKey(key db.AccessKey) error {
 		args = append(args, key.RotateOn)
 	}
 
+	if key.RemindDays != nil {
+		query += ", remind_days=?"
+		args = append(args, key.RemindDays)
+	}
+
 	if !key.IgnorePlain {
 		query += ", plain=?"
 		args = append(args, key.Plain)
@@ -145,6 +150,10 @@ func (d *SqlDb) CreateAccessKey(key db.AccessKey) (newKey db.AccessKey, err erro
 	}
 	if key.RotateOn != nil {
 		values["rotate_on"] = key.RotateOn
+	}
+
+	if key.RemindDays != nil {
+		values["remind_days"] = key.RemindDays
 	}
 
 	query, args, err := squirrel.Insert("access_key").SetMap(values).ToSql()

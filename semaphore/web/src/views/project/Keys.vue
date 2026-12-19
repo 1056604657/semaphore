@@ -195,6 +195,10 @@
                 {{ $t('rotation_' + stateOf(selectedKey)) }}
               </span>
             </dd>
+            <template v-if="selectedKey.rotate_on && selectedKey.type !== 'none'">
+              <dt>{{ $t('reminderDays') }}</dt>
+              <dd>{{ reminderDays(selectedKey) }}</dd>
+            </template>
           </dl>
           <p class="mt-3 text-caption">{{ $t('credentialReminder') }}</p>
           <v-divider />
@@ -220,7 +224,7 @@
 <script>
 import dayjs from 'dayjs';
 import ObjectRefsView from '@/components/ObjectRefsView.vue';
-import { matchesCredential, rotationStatus } from '@/lib/credentialRotation';
+import { matchesCredential, reminderDays, rotationStatus } from '@/lib/credentialRotation';
 import ItemListPageBase from '@/components/ItemListPageBase';
 import KeyForm from '@/components/KeyForm.vue';
 import PageMixin from '@/components/PageMixin';
@@ -319,6 +323,7 @@ export default {
   },
 
   methods: {
+    reminderDays,
     resetFilters() {
       this.search = '';
       this.keyType = null;

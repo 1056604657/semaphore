@@ -223,7 +223,7 @@ func TestUpdateKey_RejectsUnknownType(t *testing.T) {
 func TestCredentialManagementRoundTrip(t *testing.T) {
 	f, ctrl := newKeyFixture(t)
 	project := strconv.Itoa(f.project.ID)
-	body := `{"name":"ops","type":"string","project_id":` + project + `,"string":"sensitive-test-value","custodian":"运维组","purpose":"资产查询","rotate_on":"2028-02-29"}`
+	body := `{"name":"ops","type":"string","project_id":` + project + `,"string":"sensitive-test-value","custodian":"运维组","purpose":"资产查询","rotate_on":"2028-02-29","remind_days":30}`
 	req, _ := f.request(http.MethodPost, body, nil, nil)
 	w := httptest.NewRecorder()
 	ctrl.AddKey(w, req)
@@ -249,6 +249,13 @@ func TestCredentialManagementRoundTrip(t *testing.T) {
 	}
 	legacy := update("", http.StatusNoContent)
 	assert.Equal(t, created.RotateOn, legacy.RotateOn)
+	require.Equal(t, new(30), legacy.RemindDays)
+	for _, days := range []string{"-1", "366", "1.5"} {
+		invalidDays := update(`,"remind_days":`+days, http.StatusBadRequest)
+		require.Equal(t, new(30), invalidDays.RemindDays)
+	}
+	sameDay := update(`,"remind_days":0`, http.StatusNoContent)
+	require.Equal(t, new(0), sameDay.RemindDays)
 	invalid := update(`,"rotate_on":"2027-02-29"`, http.StatusBadRequest)
 	assert.Equal(t, created.RotateOn, invalid.RotateOn)
 	edited := update(`,"rotate_on":"","purpose":"巡检"`, http.StatusNoContent)
@@ -263,4 +270,36 @@ func TestCredentialManagementRoundTrip(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), "巡检")
 	assert.NotContains(t, w.Body.String(), "sensitive-test-value")
+}
+
+func TestManualReplacementClearsGeneratedPublicKey(t *testing.T) {
+	f, ctrl := newKeyFixture(t)
+	project := strconv.Itoa(f.project.ID)
+	body := `{"name":"deploy","type":"ssh","project_id":` + project + `,"generate_ssh_key":true}`
+	req, _ := f.request(http.MethodPost, body, nil, nil)
+	w := httptest.NewRecorder()
+	ctrl.AddKey(w, req)
+	require.Equal(t, http.StatusCreated, w.Code)
+	var created db.AccessKey
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+	require.NotNil(t, created.Plain)
+	before := storedSecret(t, f, created.ID)
+
+	for _, replace := range []bool{false, true} {
+		body = `{"id":` + strconv.Itoa(created.ID) + `,"name":"deploy","project_id":` + project +
+			`,"type":"ssh","remind_days":7,"override_secret":` + strconv.FormatBool(replace) + `,"ssh":{"private_key":"test-replacement"}}`
+		req, _ = f.request(http.MethodPut, body, map[string]any{"accessKey": created}, nil)
+		w = httptest.NewRecorder()
+		ctrl.UpdateKey(w, req)
+		require.Equal(t, http.StatusNoContent, w.Code)
+		stored, err := f.store.GetAccessKey(f.project.ID, created.ID)
+		require.NoError(t, err)
+		if replace {
+			assert.Nil(t, stored.Plain)
+			assert.NotEqual(t, before, storedSecret(t, f, created.ID))
+		} else {
+			assert.Equal(t, created.Plain, stored.Plain)
+			assert.Equal(t, before, storedSecret(t, f, created.ID))
+		}
+	}
 }

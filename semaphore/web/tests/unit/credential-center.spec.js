@@ -19,6 +19,18 @@ describe('Credential center', () => {
     expect(rotationStatus({ type: 'none' }, today)).to.equal('notApplicable');
   });
 
+  it('respects per-key lead times, including zero and cleared plans', () => {
+    const key = { type: 'ssh', rotate_on: '2028-03-01', remind_days: 0 };
+    expect(rotationStatus(key, '2028-02-29')).to.equal('scheduled');
+    expect(rotationStatus(key, '2028-03-01')).to.equal('dueSoon');
+    expect(rotationStatus(key, '2028-03-02')).to.equal('overdue');
+    key.remind_days = 30;
+    expect(rotationStatus(key, '2028-01-31')).to.equal('dueSoon');
+    expect(rotationStatus(key, '2028-01-30')).to.equal('scheduled');
+    key.rotate_on = '';
+    expect(rotationStatus(key, '2028-04-01')).to.equal('unscheduled');
+  });
+
   it('combines search and filters without rendering secrets or unauthorized actions', async () => {
     const http = mockAxios();
     http.respond(() => [

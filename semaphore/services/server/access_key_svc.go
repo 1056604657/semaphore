@@ -251,6 +251,11 @@ func (s *AccessKeyServiceImpl) Update(key db.AccessKey) (err error) {
 		}
 	}
 
+	// A manually supplied replacement no longer matches the old generated public key.
+	if oldKey.Type == db.AccessKeySSH && oldKey.SourceStorageType == nil && !key.GenerateSSHKey {
+		key.IgnorePlain = false
+	}
+
 	if !key.IsNativelyReadOnly() {
 		err = s.encryptionService.SerializeSecret(&key)
 		if err != nil {

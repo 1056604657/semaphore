@@ -17,24 +17,40 @@
       dense
     />
 
-    <div class="d-flex flex-wrap" style="gap: 12px">
-      <v-text-field
-        v-model.trim="item.custodian"
-        :label="$t('credentialContact')"
-        :disabled="formSaving"
-        maxlength="80"
-        outlined dense
-      />
-      <v-text-field
-        v-model="item.rotate_on"
-        :label="$t('rotationDate')"
-        type="date"
-        min="0001-01-01"
-        max="9999-12-31"
-        :disabled="formSaving || item.type === 'none'"
-        outlined dense
-      />
-    </div>
+    <v-text-field
+      v-model.trim="item.custodian"
+      :label="$t('credentialContact')"
+      :disabled="formSaving"
+      maxlength="80"
+      outlined dense
+    />
+    <v-row dense v-if="item.type !== 'none'">
+      <v-col cols="12" sm="6">
+        <v-text-field
+          v-model="item.rotate_on"
+          :label="$t('rotationDate')"
+          type="date"
+          min="0001-01-01"
+          max="9999-12-31"
+          :disabled="formSaving"
+          clearable outlined dense
+        />
+      </v-col>
+      <v-col cols="12" sm="6">
+        <v-text-field
+          v-model.number="item.remind_days"
+          :label="$t('reminderDays')"
+          type="number"
+          min="0"
+          max="365"
+          step="1"
+          :rules="[validateReminder]"
+          :disabled="formSaving || !item.rotate_on"
+          :hint="$t('reminderHint')"
+          persistent-hint outlined dense
+        />
+      </v-col>
+    </v-row>
     <v-text-field
       v-model.trim="item.purpose"
       :label="$t('credentialPurpose')"
@@ -274,6 +290,7 @@
   </v-form>
 </template>
 <script>
+import { reminderDays } from '@/lib/credentialRotation';
 import ItemFormBase from '@/components/ItemFormBase';
 import CopyClipboardButton from '@/components/CopyClipboardButton.vue';
 
@@ -388,13 +405,21 @@ export default {
   },
 
   methods: {
+    validateReminder(days) {
+      if (!this.item.rotate_on) return true;
+      return (/^\d+$/.test(days) && Number(days) <= 365) || this.$t('invalidReminder');
+    },
+
     afterLoadData() {
+      this.$set(this.item, 'remind_days', reminderDays(this.item));
       this.isSynced = JSON.parse(this.item.plain || '{}').dvls_id != null;
     },
 
     beforeSave() {
-      if (this.item.type === 'none') {
+      if (this.item.type === 'none' || !this.item.rotate_on) {
+        // A cleared Vuetify date is null. The API uses an empty string to clear a plan.
         this.item.rotate_on = '';
+        this.item.remind_days = undefined;
       }
 
       // The checkbox is hidden for non-ssh types and read-only storages but
