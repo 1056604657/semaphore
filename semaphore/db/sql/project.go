@@ -1,0 +1,143 @@
+package sql
+
+import (
+	"github.com/Masterminds/squirrel"
+	"github.com/semaphoreui/semaphore/db"
+	"github.com/semaphoreui/semaphore/pkg/tz"
+)
+
+func (d *SqlDb) CreateProject(project db.Project) (newProject db.Project, err error) {
+	project.Created = tz.Now()
+
+	insertId, err := d.insert(
+		"id",
+		"insert into project(name, created, type, alert, alert_chat, max_parallel_tasks) values (?, ?, ?, ?, ?, ?)",
+		project.Name, project.Created, project.Type, project.Alert, project.AlertChat, project.MaxParallelTasks)
+
+	if err != nil {
+		return
+	}
+
+	newProject = project
+	newProject.ID = insertId
+	return
+}
+
+func (d *SqlDb) GetAllProjects() (projects []db.Project, err error) {
+	query, args, err := squirrel.Select("p.*").
+		From("project as p").
+		OrderBy("p.name").
+		Limit(200).
+		ToSql()
+
+	if err != nil {
+		return
+	}
+
+	_, err = d.selectAll(&projects, query, args...)
+
+	return
+}
+
+func (d *SqlDb) GetProjects(userID int) (projects []db.Project, err error) {
+	query, args, err := squirrel.Select("p.*").
+		From("project as p").
+		Where(`(
+			exists (select 1 from project__user_role pur where pur.project_id = p.id and pur.user_id = ?)
+			or exists (select 1 from project__user_mapped_role mr where mr.project_id = p.id and mr.user_id = ?)
+		)`, userID, userID).
+		OrderBy("p.name").
+		Limit(200).
+		ToSql()
+
+	if err != nil {
+		return
+	}
+
+	_, err = d.selectAll(&projects, query, args...)
+
+	return
+}
+
+func (d *SqlDb) GetProject(projectID int) (project db.Project, err error) {
+	query, args, err := squirrel.Select("p.*").
+		From("project as p").
+		Where("p.id=?", projectID).
+		ToSql()
+
+	if err != nil {
+		return
+	}
+
+	err = d.selectOne(&project, query, args...)
+
+	return
+}
+
+func (d *SqlDb) DeleteProject(projectID int) error {
+	// Project runners are removed by the cascade.
+	defer d.runnerCache.Invalidate()
+
+	//tpls, err := d.GetTemplates(projectID, db.TemplateFilter{}, db.RetrieveQueryParams{})
+	//
+	//if err != nil {
+	//	return err
+	//}
+	// TODO: sort projects
+
+	tx, err := d.Sql().Begin()
+
+	if err != nil {
+		return err
+	}
+
+	statements := []string{
+		"delete from project__workflow_run where project_id=?",
+		"update project__template set build_template_id = null where project_id=?",
+		"delete from project__template where project_id=?",
+		"delete from project__template_role where project_id=?",
+		"delete from project__workflow_role where project_id=?",
+		"delete from project__invite where project_id=?",
+		"delete from project__user_role where project_id=?",
+		// Before the roles: a mapping keeps its role from being deleted.
+		"delete from group_role_mapping where project_id=?",
+		"delete from `role` where project_id=?",
+		"delete from project__repository where project_id=?",
+		"delete from project__inventory where project_id=?",
+		// Before the keys: a mapping references access_key without an ON DELETE
+		// action, so the key deletion below is rejected while one still exists.
+		// The restriction stays, so deleting a key on its own still reports the
+		// mappings using it.
+		"delete from project__host_config where project_id=?",
+		"delete from access_key where project_id=?",
+	}
+
+	for _, statement := range statements {
+		_, err = tx.Exec(d.PrepareQuery(statement), projectID)
+
+		if err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
+
+	// The project row decides: a project with no children is still a real delete.
+	err = requireDeletedRow(tx.Exec(d.PrepareQuery("delete from project where id=?"), projectID))
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	return tx.Commit()
+}
+
+func (d *SqlDb) UpdateProject(project db.Project) error {
+	_, err := d.exec(
+		"update project set name=?, alert=?, alert_chat=?, max_parallel_tasks=? where id=?",
+		project.Name,
+		project.Alert,
+		project.AlertChat,
+		project.MaxParallelTasks,
+		project.ID)
+	return err
+}

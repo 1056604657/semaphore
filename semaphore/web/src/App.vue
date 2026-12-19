@@ -1,0 +1,1803 @@
+<template>
+  <v-app v-if="state === 'success'" class="app">
+    <YesNoDialog
+      :title="$t('projectRestoreResult')"
+      v-model="restoreProjectResultDialog"
+      hide-no-button
+      :yes-button-title="$t('close')"
+      :max-width="640"
+    >
+      <RestoreProjectResult
+        v-if="restoreProjectResult"
+        :key="restoreProjectResult.project.id"
+        :project="restoreProjectResult.project"
+        :empty-keys="restoreProjectResult.emptyKeys"
+      />
+    </YesNoDialog>
+
+    <EditDialog
+      v-model="userDialog"
+      save-button-text="Save"
+      :title="$t('editUser')"
+      v-if="user"
+      event-name="i-user"
+      :hide-buttons="hideUserDialogButtons"
+    >
+      <template v-slot:form="{ onSave, onError, needSave, needReset }">
+        <UserForm
+          :project-id="projectId"
+          :item-id="user.id"
+          @save="onSave"
+          @error="onError"
+          :need-save="needSave"
+          :need-reset="needReset"
+          :is-admin="user.admin"
+          :is-self="true"
+          :auth-methods="(systemInfo || { auth_methods: {} }).auth_methods"
+          :login-with-password="(systemInfo || {}).login_with_password"
+          @hide-action-buttons="hideUserDialogButtons = true"
+          @show-action-buttons="hideUserDialogButtons = false"
+        />
+      </template>
+    </EditDialog>
+
+    <TaskLogDialog
+      v-model="taskLogDialog"
+      @close="onTaskLogDialogClosed()"
+      :project-id="projectId"
+      :item-id="taskId"
+      :system-info="systemInfo"
+      :can-read="canReadProject"
+    />
+
+    <EditDialog
+      v-model="newProjectDialog"
+      save-button-text="Create"
+      :title="$t('newProject')"
+      event-name="i-project"
+      @close="onNewProjectDialogueClosed()"
+    >
+      <template v-slot:form="{ onSave, onError, needSave, needReset }">
+        <ProjectForm
+          v-if="newProjectType === ''"
+          item-id="new"
+          @save="onSave"
+          @error="onError"
+          :need-save="needSave"
+          :need-reset="needReset"
+        />
+      </template>
+    </EditDialog>
+
+    <EditDialog
+      v-model="subscriptionDialog"
+      hide-buttons
+      v-if="user"
+      event-name="i-user"
+      dont-close-on-save
+    >
+      <template v-slot:title="{}">
+        {{
+          user.has_active_subscription ? 'Subscription &amp; Billing' : 'Upgrade to Semaphore PRO'
+        }}
+      </template>
+
+      <template v-slot:form="{ onSave, onError, needSave, needReset }">
+        <SubscriptionForm
+          item-id="new"
+          @save="
+            onSave();
+            onSubscriptionKeyUpdates();
+          "
+          @error="onError"
+          :need-save="needSave"
+          :need-reset="needReset"
+          :feature="subscriptionDialog_feature"
+        />
+      </template>
+    </EditDialog>
+
+    <EditDialog
+      v-model="restoreProjectDialog"
+      save-button-text="Restore"
+      :title="$t('restoreProject')"
+      event-name="i-project"
+    >
+      <template v-slot:form="{ onSave, onError, needSave, needReset }">
+        <RestoreProjectForm
+          item-id="new"
+          @save="onSave"
+          @error="onError"
+          :need-save="needSave"
+          :need-reset="needReset"
+        />
+      </template>
+    </EditDialog>
+
+    <SystemInfoDialog v-model="systemInfoDialog" v-if="user && canManageSystem" />
+
+    <v-snackbar v-model="snackbar" :color="snackbarColor" :timeout="3000" top>
+      {{ snackbarText }}
+      <v-btn text @click="snackbar = false">
+        {{ $t('close') }}
+      </v-btn>
+    </v-snackbar>
+
+    <v-navigation-drawer
+      app
+      dark
+      :color="darkMode ? '#003236' : '#005057'"
+      fixed
+      width="260"
+      v-model="drawer"
+      mobile-breakpoint="960"
+      :mini-variant="navMini && $vuetify.breakpoint.mdAndUp"
+      mini-variant-width="60"
+      v-if="$route.path.startsWith('/project/')"
+      class="NavDrawer"
+    >
+      <v-menu bottom max-width="235" max-height="100%" v-if="project">
+        <template v-slot:activator="{ on, attrs }">
+          <v-list class="pa-0 overflow-y-auto">
+            <v-list-item
+              key="project"
+              class="app__project-selector"
+              v-bind="attrs"
+              v-on="on"
+              data-testid="sidebar-currentProject"
+            >
+              <v-list-item-icon>
+                <v-avatar
+                  :color="getProjectColor(project)"
+                  size="24"
+                  style="font-size: 13px; font-weight: bold"
+                >
+                  <span class="white--text">{{ getProjectInitials(project) }}</span>
+                </v-avatar>
+              </v-list-item-icon>
+
+              <v-list-item-content>
+                <v-list-item-title class="app__project-selector-title">
+                  {{ project.name }}
+                </v-list-item-title>
+                <v-list-item-subtitle>{{ (userRole.roles || []).join(', ') }}</v-list-item-subtitle>
+              </v-list-item-content>
+
+              <v-list-item-icon>
+                <v-icon>mdi-chevron-down</v-icon>
+              </v-list-item-icon>
+            </v-list-item>
+          </v-list>
+        </template>
+        <v-list>
+          <v-list-item
+            v-for="(item, i) in projects"
+            :key="i"
+            :to="`/project/${item.id}`"
+            @click="selectProject(item.id)"
+          >
+            <v-list-item-icon>
+              <v-avatar
+                :color="getProjectColor(item)"
+                size="24"
+                style="font-size: 13px; font-weight: bold"
+              >
+                <span class="white--text">{{ getProjectInitials(item) }}</span>
+              </v-avatar>
+            </v-list-item-icon>
+            <v-list-item-content>{{ item.name }}</v-list-item-content>
+          </v-list-item>
+
+          <v-divider v-if="user.can_create_project" />
+
+          <v-list-item
+            @click="showNewProjectDialogue()"
+            v-if="user.can_create_project"
+            data-testid="sidebar-newProject"
+          >
+            <v-list-item-icon>
+              <v-icon>mdi-plus</v-icon>
+            </v-list-item-icon>
+
+            <v-list-item-content>
+              {{ $t('newProject2') }}
+            </v-list-item-content>
+          </v-list-item>
+
+          <v-list-item
+            @click="restoreProjectDialog = true"
+            v-if="user.can_create_project"
+            data-testid="sidebar-restoreProject"
+          >
+            <v-list-item-icon>
+              <v-icon>mdi-backup-restore</v-icon>
+            </v-list-item-icon>
+
+            <v-list-item-content>
+              {{ $t('restoreProject') }}
+            </v-list-item-content>
+          </v-list-item>
+        </v-list>
+      </v-menu>
+
+      <v-list class="pt-0" v-if="!project">
+        <v-list-item v-if="user.can_create_project" key="new_project" :to="`/project/new`">
+          <v-list-item-icon>
+            <v-icon>mdi-plus</v-icon>
+          </v-list-item-icon>
+
+          <v-list-item-content>
+            <v-list-item-title>{{ $t('newProject2') }}</v-list-item-title>
+          </v-list-item-content>
+        </v-list-item>
+
+        <v-list-item v-if="user.can_create_project" key="restore_project" :to="`/project/restore`">
+          <v-list-item-icon>
+            <v-icon>mdi-restore</v-icon>
+          </v-list-item-icon>
+
+          <v-list-item-content>
+            <v-list-item-title>{{ $t('restoreProject') }}</v-list-item-title>
+          </v-list-item-content>
+        </v-list-item>
+      </v-list>
+
+      <v-list class="pt-0" v-if="project">
+        <v-list-item
+          key="dashboard"
+          :to="`/project/${projectId}/history`"
+          data-testid="sidebar-dashboard"
+        >
+          <v-list-item-icon>
+            <v-icon>mdi-view-dashboard</v-icon>
+          </v-list-item-icon>
+
+          <v-list-item-content>
+            <v-list-item-title>{{ $t('dashboard') }}</v-list-item-title>
+          </v-list-item-content>
+        </v-list-item>
+
+        <v-list-item
+          v-for="item in pinnedNavItemsList"
+          :key="item.key"
+          :to="item.to"
+          :data-testid="item.testId"
+          class="nav-item--pinnable"
+        >
+          <v-list-item-icon>
+            <v-icon>{{ item.icon }}</v-icon>
+          </v-list-item-icon>
+
+          <v-list-item-content>
+            <v-list-item-title>{{ item.title }}</v-list-item-title>
+          </v-list-item-content>
+
+          <div class="nav-pin-wrap" v-if="navEditMode && navItems.length > 1">
+            <v-btn icon @click.stop.prevent="togglePin(item.key)" :title="$t('unpin')">
+              <v-icon small>mdi-pin-off-outline</v-icon>
+            </v-btn>
+          </div>
+        </v-list-item>
+
+        <template v-if="unpinnedNavItems.length > 0">
+          <v-list-item @click="showMoreToggle = !showMoreToggle" class="nav-more-toggle">
+            <v-list-item-icon>
+              <v-icon>{{ showMoreToggle ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
+            </v-list-item-icon>
+
+            <v-list-item-content>
+              <v-list-item-title class="nav-more-title">
+                {{ $t('more') }}
+              </v-list-item-title>
+            </v-list-item-content>
+          </v-list-item>
+
+          <template v-if="showMoreToggle">
+            <v-list-item
+              v-for="item in unpinnedNavItems"
+              :key="'unpinned-' + item.key"
+              :to="item.to"
+              :data-testid="item.testId"
+              class="nav-item--pinnable"
+            >
+              <v-list-item-icon>
+                <v-icon>{{ item.icon }}</v-icon>
+              </v-list-item-icon>
+
+              <v-list-item-content>
+                <v-list-item-title>{{ item.title }}</v-list-item-title>
+              </v-list-item-content>
+
+              <v-list-item-action>
+                <v-chip v-if="item.isBeta" small color="warning">Beta</v-chip>
+              </v-list-item-action>
+
+              <div class="nav-pin-wrap" v-if="navEditMode">
+                <v-btn icon @click.stop.prevent="togglePin(item.key)" :title="$t('pin')">
+                  <v-icon small>mdi-pin-outline</v-icon>
+                </v-btn>
+              </div>
+            </v-list-item>
+          </template>
+        </template>
+      </v-list>
+
+      <template v-slot:append>
+        <v-list class="pa-0">
+          <v-list-item class="NavDrawer__toolsRow">
+            <div class="DarkModeSwitchWrap" :class="{ 'DarkModeSwitchWrap--dark': darkMode }">
+              <v-switch
+                class="DarkModeSwitch"
+                v-model="darkMode"
+                inset
+                flat
+                hide-details
+                dense
+              ></v-switch>
+              <v-icon class="DarkModeSwitchWrap__icon" small>
+                {{ darkMode ? 'mdi-weather-night' : 'mdi-white-balance-sunny' }}
+              </v-icon>
+            </div>
+
+            <v-spacer />
+
+            <v-btn
+              icon
+              style="margin-left: -15px"
+              class="mr-1"
+              :color="navEditMode ? 'primary' : undefined"
+              :title="navEditMode ? $t('finishEditingMenu') : $t('editMenu')"
+              @click="navEditMode = !navEditMode"
+            >
+              <v-icon style="transform: scale(1.3)">
+                {{ navEditMode ? 'mdi-check' : 'mdi-playlist-edit' }}
+              </v-icon>
+            </v-btn>
+
+            <v-spacer />
+
+            <v-menu top min-width="150" max-width="235" nudge-top="12" :position-x="50" absolute>
+              <template v-slot:activator="{ on, attrs }">
+                <v-btn icon v-bind="attrs" v-on="on">
+                  <img
+                    style="border-radius: 30px; max-width: 100%"
+                    :src="`flags/${lang.flag}.svg`"
+                    alt=""
+                  />
+                </v-btn>
+              </template>
+
+              <v-list dense>
+                <v-list-item
+                  v-for="lang in languages"
+                  :key="lang.id"
+                  @click="selectLanguage(lang.id)"
+                >
+                  <v-list-item-icon>
+                    <v-img
+                      style="border-radius: 20px; max-width: 24px"
+                      :src="`flags/${lang.flag}.svg`"
+                      alt=""
+                    />
+                  </v-list-item-icon>
+
+                  <v-list-item-content>
+                    <v-list-item-title>{{ lang.title }}</v-list-item-title>
+                  </v-list-item-content>
+                </v-list-item>
+              </v-list>
+            </v-menu>
+          </v-list-item>
+
+          <v-menu top max-width="235" nudge-top="12">
+            <template v-slot:activator="{ on, attrs }">
+              <v-list-item key="project" v-bind="attrs" v-on="on">
+                <v-list-item-icon>
+                  <v-icon color="#f14668" v-if="user.pro"> mdi-professional-hexagon</v-icon>
+                  <v-icon v-else>mdi-account</v-icon>
+                </v-list-item-icon>
+
+                <v-list-item-content>
+                  <v-list-item-title>
+                    {{ user.name }}
+                  </v-list-item-title>
+                </v-list-item-content>
+
+                <v-list-item-action>
+                  <v-chip color="red" v-if="user.admin" small>{{ $i18n.t('admin') }}</v-chip>
+                </v-list-item-action>
+              </v-list-item>
+            </template>
+
+            <v-list>
+              <v-list-item
+                key="system-info"
+                v-if="canManageSystem"
+                @click="systemInfoDialog = true"
+              >
+                <v-list-item-icon>
+                  <v-icon>mdi-server</v-icon>
+                </v-list-item-icon>
+
+                <v-list-item-content>
+                  {{ $t('systemInfo') }}
+                </v-list-item-content>
+              </v-list-item>
+
+              <v-list-item v-else key="version">
+                <v-list-item-icon>
+                  <v-icon>mdi-information-variant</v-icon>
+                </v-list-item-icon>
+
+                <v-list-item-content>
+                  {{ systemInfo.version }}
+                </v-list-item-content>
+              </v-list-item>
+
+              <v-list-item
+                key="subscription"
+                v-if="isPro && user.admin"
+                @click="subscriptionDialog = true"
+              >
+                <v-list-item-icon>
+                  <v-icon color="#f14668" style="transform: scale(1.4)">
+                    mdi-professional-hexagon
+                  </v-icon>
+                </v-list-item-icon>
+
+                <v-list-item-content>
+                  {{
+                    user.has_active_subscription
+                      ? 'Subscription &amp; Billing'
+                      : 'Upgrade to PRO or EE'
+                  }}
+                </v-list-item-content>
+              </v-list-item>
+
+              <v-divider />
+
+              <v-list-item key="runners" to="/runners" v-if="canManageSystem">
+                <v-list-item-icon>
+                  <v-icon>mdi-cogs</v-icon>
+                </v-list-item-icon>
+
+                <v-list-item-content>
+                  {{ $t('runners') }}
+                </v-list-item-content>
+              </v-list-item>
+
+              <v-list-item key="cluster" to="/cluster" v-if="canManageSystem">
+                <v-list-item-icon>
+                  <v-icon>mdi-server-network</v-icon>
+                </v-list-item-icon>
+
+                <v-list-item-content>
+                  {{ $t('cluster') }}
+                </v-list-item-content>
+              </v-list-item>
+
+              <v-list-item key="tasks" to="/tasks" v-if="canManageSystem">
+                <v-list-item-icon>
+                  <v-icon>mdi-check-all</v-icon>
+                </v-list-item-icon>
+
+                <v-list-item-content>
+                  {{ $t('activeTasks') }}
+                </v-list-item-content>
+              </v-list-item>
+
+              <v-list-item key="users" to="/users" v-if="canManageUsers || canManageRoles">
+                <v-list-item-icon>
+                  <v-icon>mdi-account-multiple</v-icon>
+                </v-list-item-icon>
+
+                <v-list-item-content>
+                  {{ $t('users') }}
+                </v-list-item-content>
+              </v-list-item>
+
+              <v-list-item key="audit-log" to="/audit-log" v-if="user.can_read_audit_log">
+                <v-list-item-icon>
+                  <v-icon>mdi-shield-search</v-icon>
+                </v-list-item-icon>
+
+                <v-list-item-content>
+                  {{ $t('audit_log') }}
+                </v-list-item-content>
+              </v-list-item>
+
+              <v-list-item key="roles" to="/roles" v-if="isPro && canManageRoles">
+                <v-list-item-icon>
+                  <v-icon>mdi-account-cog</v-icon>
+                </v-list-item-icon>
+
+                <v-list-item-content>
+                  {{ $t('Roles') }}
+                </v-list-item-content>
+              </v-list-item>
+
+              <v-list-item key="role-mappings" to="/role-mappings" v-if="isPro && user.admin">
+                <v-list-item-icon>
+                  <v-icon>mdi-account-group</v-icon>
+                </v-list-item-icon>
+
+                <v-list-item-content>
+                  {{ $t('roleMappings') }}
+                </v-list-item-content>
+              </v-list-item>
+
+              <v-divider />
+
+              <v-list-item key="tokens" data-testid="sidebar-tokens" to="/tokens">
+                <v-list-item-icon>
+                  <v-icon>mdi-api</v-icon>
+                </v-list-item-icon>
+
+                <v-list-item-content>
+                  {{ $t('api_tokens') }}
+                </v-list-item-content>
+              </v-list-item>
+
+              <v-list-item key="edit" @click="userDialog = true">
+                <v-list-item-icon>
+                  <v-icon>mdi-pencil</v-icon>
+                </v-list-item-icon>
+
+                <v-list-item-content>
+                  {{ $t('editAccount') }}
+                </v-list-item-content>
+              </v-list-item>
+
+              <v-divider />
+
+              <v-list-item key="sign_out" @click="signOut()" data-testid="sidebar-signout">
+                <v-list-item-icon>
+                  <v-icon>mdi-exit-to-app</v-icon>
+                </v-list-item-icon>
+
+                <v-list-item-content>
+                  {{ $t('signOut') }}
+                </v-list-item-content>
+              </v-list-item>
+            </v-list>
+          </v-menu>
+        </v-list>
+      </template>
+    </v-navigation-drawer>
+
+    <v-main>
+      <router-view
+        :projectId="projectId"
+        :projectType="(project || {}).type || ''"
+        :userPermissions="(userRole || {}).permissions"
+        :userId="(user || {}).id"
+        :isAdmin="(user || {}).admin"
+        :user="user"
+        :features="(systemInfo || { features: {} }).features"
+        :jwt="(systemInfo || {}).jwt"
+        :authMethods="(systemInfo || { auth_methods: {} }).auth_methods"
+        :systemInfo="systemInfo"
+      ></router-view>
+    </v-main>
+  </v-app>
+  <v-app v-else-if="state === 'loading'">
+    <v-main>
+      <v-container fluid fill-height align-center justify-center class="pa-0">
+        <v-progress-circular :size="70" color="primary" indeterminate></v-progress-circular>
+      </v-container>
+    </v-main>
+  </v-app>
+  <v-app v-else-if="state === 'error'">
+    <v-main>
+      <v-container
+        fluid
+        flex-column
+        fill-height
+        align-center
+        justify-center
+        class="pa-0 text-center"
+      >
+        <v-alert text color="error" class="d-inline-block">
+          <h3 class="headline">
+            {{ $t('error') }}
+          </h3>
+          {{ snackbarText }}
+        </v-alert>
+        <div class="mb-6">
+          <v-btn text color="blue darken-1" @click="refreshPage()">
+            <v-icon left>mdi-refresh</v-icon>
+            {{ $t('refreshPage') }}
+          </v-btn>
+          <v-btn text color="blue darken-1" @click="signOut()">
+            <v-icon left>mdi-exit-to-app</v-icon>
+            {{ $t('relogin') }}
+          </v-btn>
+        </div>
+      </v-container>
+    </v-main>
+  </v-app>
+  <v-app v-else></v-app>
+</template>
+<style lang="scss">
+// Vuetify's reset forces `overflow-y: scroll` on <html>, so every page draws
+// an empty scrollbar track on the right. Show the page scrollbar only when
+// the content actually overflows. `:root` outranks Vuetify's `html` selector,
+// whose stylesheet is injected after this one.
+html:root {
+  overflow-y: auto;
+}
+
+// Set by WorkflowEditor while mounted: the editor is exactly viewport-high,
+// so the page scrollbar Vuetify forces on <html> would only draw an empty track.
+html.WorkflowEditor-html {
+  overflow-y: hidden;
+}
+
+// The page itself never scrolls in the editor, so any trackpad gesture the
+// canvas or a side panel does not take ends up as viewport overscroll, which
+// Chrome on macOS turns into Back / Forward navigation. Chrome only does that
+// when the viewport's overscroll-behavior propagates; it reads the value from
+// <html> (older versions: from the viewport-defining element, which can be
+// <body>), so set both.
+html.WorkflowEditor-html,
+html.WorkflowEditor-html body {
+  overscroll-behavior: none;
+}
+
+.NavDrawer {
+  height: 100dvh !important;
+  // No width animation: the drawer switches between full and icon-only
+  // together with a route change and must take its final width at once.
+  transition-property: transform, visibility;
+
+  // Icon-only strip while the workflow editor has its palette collapsed.
+  // The global first-child icon rule below is !important, so it has to be
+  // undone here with the same weight.
+  &.v-navigation-drawer--mini-variant {
+    .v-list-item__icon:first-child {
+      margin-right: 0 !important;
+    }
+
+    // Only the dark-mode switch survives (Vuetify hides the other children);
+    // the switch track sits left of its box, so nudge it to the middle.
+    .NavDrawer__toolsRow {
+      padding: 0;
+
+      .DarkModeSwitchWrap {
+        margin-left: 16px;
+      }
+    }
+  }
+}
+
+// Vuetify animates the main area's padding when the drawer width changes;
+// the drawer width itself is not animated (see .NavDrawer), so neither is this.
+.v-main {
+  transition: none;
+}
+
+.nav-item--pinnable {
+  .nav-pin-wrap {
+    //opacity: 0;
+    //transition: opacity 0.15s;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+  }
+
+  //&:hover .nav-pin-wrap {
+  //  opacity: 0.7;
+  //}
+  //
+  //.nav-pin-wrap:hover {
+  //  opacity: 1 !important;
+  //}
+}
+
+.nav-more-toggle {
+  min-height: 36px;
+
+  .nav-more-title {
+    opacity: 0.6;
+  }
+}
+
+.NewProSubscriptionMenuItem {
+  transition: 0.2s transform;
+
+  .v-list-item__content,
+  .v-list-item__icon {
+    transition: 0.5s transform;
+  }
+
+  &:hover {
+    transform: scale(1.05) translateY(-1px);
+
+    // .v-list-item__content {
+    //   transform: scale(1.05) translateX(2px);
+    // }
+    .v-list-item__icon {
+      // transform: rotate(-360deg);
+    }
+  }
+}
+
+.ActivatePremiumSubscriptionButton {
+  background: hsl(348deg, 86%, 61%);
+  //transform: scale(0.9);
+  //border-radius: 6px;
+  //transition: 0.2s transform;
+  //margin-bottom: 10px;
+}
+
+.NestedDialog {
+  border: 1px solid rgb(200, 200, 200);
+  border-radius: 12px;
+}
+
+.theme--dark {
+  --highlighted-card-bg-color: #262626;
+
+  // Dialogs opened above another dialog have no overlay; the default Vuetify
+  // shadow is too faint on a dark background, so use a wider, denser one.
+  .NestedDialog {
+    border: 1px solid rgb(80, 80, 80);
+    box-shadow: 0 30px 80px 16px rgb(10, 10, 10);
+  }
+}
+
+.theme--light {
+  --highlighted-card-bg-color: #f8f8f8;
+}
+
+.DarkModeSwitchWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+
+  .DarkModeSwitch {
+    margin: 0;
+    padding: 0;
+  }
+
+  &__icon {
+    position: absolute !important;
+    top: calc(50% - 1px);
+    transform: translateY(-50%);
+    pointer-events: none;
+    color: #fff !important;
+    transition: left 0.2s ease;
+    left: 1px;
+  }
+
+  &--dark .DarkModeSwitchWrap__icon {
+    left: 22px;
+  }
+}
+
+.v-dialog > .v-card > .v-card__title {
+  flex-wrap: nowrap;
+  overflow: hidden;
+
+  & * {
+    white-space: nowrap;
+  }
+}
+
+.v-data-table tbody tr.v-data-table__expanded__content {
+  box-shadow: none !important;
+}
+
+.v-data-table a {
+  text-decoration-line: none;
+
+  &:hover {
+    text-decoration-line: underline;
+  }
+}
+
+.breadcrumbs__item--link {
+  text-decoration-line: none;
+
+  &:hover {
+    text-decoration-line: underline;
+  }
+}
+
+.breadcrumbs__separator {
+  padding: 0 10px;
+}
+
+.app__project-selector {
+  height: 64px;
+
+  & > .v-list-item__content {
+    padding: 0;
+  }
+
+  .v-list-item__icon {
+    margin-top: 20px !important;
+  }
+}
+
+.app__project-selector-title {
+  font-size: 1.25rem !important;
+  font-weight: bold;
+}
+
+.v-application--is-ltr .v-list-item__action:first-child,
+.v-application--is-ltr .v-list-item__icon:first-child {
+  margin-right: 16px !important;
+}
+
+.v-toolbar__content {
+  height: 64px !important;
+}
+
+.v-data-table .v-data-footer {
+  margin-left: 16px !important;
+  margin-right: 16px !important;
+}
+
+.v-data-table__wrapper {
+  padding-left: 16px !important;
+  padding-right: 16px !important;
+}
+
+.v-data-table {
+  td:first-child,
+  th:first-child {
+    padding-left: 2px !important;
+  }
+
+  td:last-child,
+  th:last-child {
+    padding-right: 2px !important;
+  }
+
+  .v-data-table__wrapper > table > thead > tr:last-child > th {
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .v-data-table__wrapper > table > tbody > tr {
+    background: transparent !important;
+
+    &:hover {
+      background-color: rgba(143, 143, 143, 0.04) !important;
+    }
+
+    & > td {
+      white-space: nowrap;
+    }
+  }
+}
+
+.v-data-table > .v-data-table__wrapper > table > tbody > tr > th,
+.v-data-table > .v-data-table__wrapper > table > thead > tr > th,
+.v-data-table > .v-data-table__wrapper > table > tfoot > tr > th,
+.v-data-table > .v-data-table__wrapper > table > tbody > tr > td {
+  font-size: 1rem !important;
+}
+
+.v-data-footer {
+  font-size: 1rem !important;
+}
+
+.v-toolbar__title {
+  font-weight: bold !important;
+}
+
+.v-app-bar__nav-icon {
+  margin-left: 0 !important;
+}
+
+.v-toolbar__title:not(:first-child) {
+  margin-left: 10px !important;
+}
+
+.v-slide-group__prev--disabled {
+  display: none !important;
+}
+
+@media (min-width: 960px) {
+  .v-app-bar__nav-icon {
+    display: none !important;
+  }
+
+  .v-toolbar__title:not(:first-child) {
+    padding-left: 0 !important;
+    margin-left: 0 !important;
+  }
+}
+
+.v-input {
+  .v-input__slot fieldset {
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: rgba(133, 133, 133, 0.4);
+    background-color: rgba(133, 133, 133, 0.1);
+  }
+
+  .v-label--active {
+    text-shadow: 0 0 2px black;
+    font-weight: 500;
+  }
+
+  &.primary--text {
+    .v-input__slot fieldset {
+      border-width: 2px;
+      border-color: #2196f3;
+    }
+  }
+
+  &.error--text {
+    .v-input__slot fieldset {
+      border-width: 2px;
+      border-color: #ff5252;
+    }
+  }
+}
+
+.v-input--is-disabled {
+  opacity: 0.5;
+}
+
+.theme--light {
+  .v-input {
+    .v-label--active {
+      text-shadow: 0 0 2px white;
+    }
+  }
+}
+
+.v-list--dense .v-list-item .v-list-item__title {
+  font-weight: normal;
+  font-size: 1rem;
+}
+
+@import '~vuetify/src/styles/styles.sass';
+@media #{map-get($display-breakpoints, 'xl-only')} {
+  .CenterToScreen {
+    transform: translateX(-130px);
+  }
+}
+</style>
+
+<script>
+import axios from 'axios';
+import { getErrorMessage } from '@/lib/error';
+import { GLOBAL_PERMISSIONS, USER_PERMISSIONS } from '@/lib/constants';
+import { hasGlobalPermission } from '@/lib/role-permissions';
+import EditDialog from '@/components/EditDialog.vue';
+import ProjectForm from '@/components/ProjectForm.vue';
+import UserForm from '@/components/UserForm.vue';
+import EventBus from '@/event-bus';
+import { navMiniForPath } from '@/lib/workflowEditorPrefs';
+import socket from '@/socket';
+
+import SubscriptionForm from '@/components/SubscriptionForm.vue';
+import RestoreProjectForm from '@/components/RestoreProjectForm.vue';
+import RestoreProjectResult from '@/components/RestoreProjectResult.vue';
+import YesNoDialog from '@/components/YesNoDialog.vue';
+import TaskLogDialog from '@/components/TaskLogDialog.vue';
+import SystemInfoDialog from '@/components/SystemInfoDialog.vue';
+import delay from '@/lib/delay';
+
+const PROJECT_COLORS = ['red', 'blue', 'orange', 'green'];
+
+const LANGUAGES = {
+  en: {
+    title: 'English',
+  },
+  es: {
+    title: 'Español',
+  },
+  ru: {
+    title: 'Russian',
+  },
+  de: {
+    title: 'German',
+  },
+  nl: {
+    title: 'Dutch (Netherlands)',
+  },
+  zh_cn: {
+    title: '中文(大陆)',
+  },
+  zh_tw: {
+    title: '中文(台灣)',
+  },
+  fr: {
+    title: 'French',
+  },
+  it: {
+    title: 'Italian',
+  },
+  pl: {
+    title: 'Polish',
+  },
+  pt: {
+    title: 'Portuguese',
+  },
+  pt_br: {
+    title: 'Português do Brasil',
+  },
+  cs: {
+    title: 'Czech',
+  },
+};
+
+function getLangInfo(locale) {
+  let lang = locale;
+  let res = LANGUAGES[lang];
+
+  // failback short i18n
+  if (!res) {
+    lang = lang.split('_')[0];
+    res = LANGUAGES[lang];
+  }
+
+  if (!res) {
+    lang = 'en';
+    res = LANGUAGES[lang];
+  }
+
+  res.flag = lang;
+
+  return res;
+}
+
+function getSystemLang() {
+  const locale = navigator.language.replace('-', '_').toLocaleLowerCase();
+
+  return getLangInfo(locale || 'en');
+}
+
+export default {
+  name: 'App',
+  components: {
+    SubscriptionForm,
+    TaskLogDialog,
+    YesNoDialog,
+    RestoreProjectForm,
+    RestoreProjectResult,
+    UserForm,
+    EditDialog,
+    ProjectForm,
+    SystemInfoDialog,
+  },
+  data() {
+    return {
+      drawer: null,
+      // Icon-only navigation while the workflow editor has its palette
+      // collapsed. Derived from the route up front so the drawer renders in
+      // its final width; the editor then keeps it in sync via i-nav-mini.
+      navMini: navMiniForPath(this.$route.path),
+      user: null,
+      userRole: null,
+      systemInfo: null,
+      state: 'loading',
+      snackbar: false,
+      snackbarText: '',
+      snackbarColor: '',
+      projects: null,
+      newProjectDialog: null,
+      newProjectType: '',
+      userDialog: null,
+      hideUserDialogButtons: false,
+
+      subscriptionDialog: null,
+      subscriptionDialog_feature: null,
+      systemInfoDialog: null,
+
+      restoreProjectDialog: null,
+      restoreProjectResult: null,
+      restoreProjectResultDialog: null,
+
+      taskLogDialog: null,
+      taskId: null,
+      template: null,
+      darkMode: false,
+      unpinnedNavKeys: [],
+      showMoreToggle: false,
+      navEditMode: false,
+      languages: [
+        {
+          id: '',
+          flag: getSystemLang().flag,
+          title: 'System',
+        },
+        ...Object.keys(LANGUAGES).map((lang) => ({
+          id: lang,
+          flag: lang,
+          ...LANGUAGES[lang],
+        })),
+      ],
+    };
+  },
+
+  watch: {
+    async projects(val) {
+      if (
+        val.length === 0
+        && this.$route.path.startsWith('/project/')
+        && this.$route.path !== '/project/new'
+        && this.$route.path !== '/project/premium'
+      ) {
+        if (this.$route.query.new_project === 'premium' && this.user.can_create_project) {
+          await this.$router.push({ path: '/project/premium' });
+        } else {
+          await this.$router.push({ path: '/project/new' });
+        }
+      }
+    },
+
+    async $route(val) {
+      this.navMini = navMiniForPath(val.path);
+
+      if (val.query.t == null) {
+        this.taskLogDialog = false;
+      } else {
+        const taskId = parseInt(this.$route.query.t || '', 10);
+        if (taskId) {
+          EventBus.$emit('i-show-task', { taskId });
+        }
+      }
+
+      if ((this.projects || []).length > 0 && this.$route.query.new_project) {
+        EventBus.$emit('i-new-project', { projectType: this.$route.query.new_project });
+      }
+
+      if (this.unpinnedNavItems.some((item) => val.path.includes(`/${item.key}`))) {
+        this.showMoreToggle = true;
+      }
+    },
+
+    darkMode(val) {
+      this.$vuetify.theme.dark = val;
+      // Native scrollbars (and other browser-drawn chrome) follow the theme;
+      // otherwise a light scrollbar track shows up on dark pages.
+      document.documentElement.style.colorScheme = val ? 'dark' : 'light';
+      if (val) {
+        localStorage.setItem('darkMode', '1');
+      } else {
+        localStorage.removeItem('darkMode');
+      }
+    },
+  },
+
+  computed: {
+    isPro() {
+      return (process.env.VUE_APP_BUILD_TYPE || '').startsWith('pro_');
+    },
+
+    // Instance-wide rights of the signed-in user: the admin flag or an assigned global role.
+    canManageSystem() {
+      return hasGlobalPermission(this.user, GLOBAL_PERMISSIONS.manageSystem);
+    },
+
+    canManageUsers() {
+      return hasGlobalPermission(this.user, GLOBAL_PERMISSIONS.manageUsers);
+    },
+
+    canManageRoles() {
+      return hasGlobalPermission(this.user, GLOBAL_PERMISSIONS.manageRoles);
+    },
+
+    lang() {
+      return getLangInfo(this.$i18n.locale);
+    },
+
+    projectId() {
+      return parseInt(this.$route.params.projectId, 10) || null;
+    },
+
+    project() {
+      if (this.projects == null) {
+        return null;
+      }
+      return this.projects.find((x) => x.id === this.projectId);
+    },
+
+    templatesUrl() {
+      let viewId = localStorage.getItem(`project${this.projectId}__lastVisitedViewId`);
+      if (viewId) {
+        viewId = parseInt(viewId, 10);
+        if (!Number.isNaN(viewId)) {
+          return `/project/${this.projectId}/views/${viewId}/templates`;
+        }
+      }
+      return `/project/${this.projectId}/templates`;
+    },
+
+    canReadProject() {
+      return (this.user && this.user.admin)
+        || (((this.userRole || {}).permissions || 0) & USER_PERMISSIONS.readProject) !== 0;
+    },
+
+    navItems() {
+      if (!this.project) return [];
+      const base = `/project/${this.projectId}`;
+      const items = [];
+      // Without read_project only the templates and workflows granted to the member are there.
+      const canRead = this.canReadProject;
+
+      if (this.project.type === '') {
+        items.push(
+          {
+            key: 'templates',
+            icon: 'mdi-check-all',
+            title: this.$t('taskTemplates'),
+            to: this.templatesUrl,
+            testId: 'sidebar-templates',
+          },
+          {
+            key: 'workflows',
+            icon: 'mdi-graph-outline',
+            title: this.$t('workflows'),
+            to: `${base}/workflows`,
+            testId: 'sidebar-workflows',
+          },
+        );
+      }
+
+      if (this.project.type === '' && canRead) {
+        items.push(
+          {
+            key: 'schedule',
+            icon: 'mdi-clock-outline',
+            title: this.$t('schedule'),
+            to: `${base}/schedule`,
+            testId: 'sidebar-schedule',
+          },
+          {
+            key: 'inventory',
+            icon: 'mdi-monitor-multiple',
+            title: this.$t('inventory'),
+            to: `${base}/inventory`,
+            testId: 'sidebar-inventory',
+          },
+          {
+            key: 'environment',
+            icon: 'mdi-code-braces',
+            title: this.$t('environment'),
+            to: `${base}/environment`,
+            testId: 'sidebar-environment',
+          },
+          {
+            key: 'keys',
+            icon: 'mdi-key-change',
+            title: this.$t('keyStore'),
+            to: `${base}/keys`,
+            testId: 'sidebar-keys',
+          },
+          {
+            key: 'repositories',
+            icon: 'mdi-git',
+            title: this.$t('repositories'),
+            to: `${base}/repositories`,
+          },
+          {
+            key: 'host_config',
+            icon: 'mdi-server-network',
+            title: this.$t('hostConfig'),
+            to: `${base}/host_config`,
+            isBeta: true,
+          },
+          {
+            key: 'integrations',
+            icon: 'mdi-connection',
+            title: this.$t('integrations'),
+            to: `${base}/integrations`,
+            testId: 'sidebar-integrations',
+          },
+        );
+      }
+
+      if (canRead) {
+        items.push({
+          key: 'team',
+          icon: 'mdi-account-multiple',
+          title: this.$t('team'),
+          to: `${base}/team`,
+          testId: 'sidebar-team',
+        });
+      }
+
+      if (this.isPro && this.project.type === '' && canRead) {
+        items.push({
+          key: 'runners',
+          icon: 'mdi-cogs',
+          title: this.$t('runners'),
+          to: `${base}/runners`,
+          testId: 'sidebar-runners',
+        });
+      }
+
+      // Workflows is a Pro feature; hide the nav item unless it is licensed.
+      const features = (this.systemInfo || {}).features || {};
+      return items.filter((it) => it.key !== 'workflows' || features.workflows);
+    },
+
+    pinnedNavItemsList() {
+      return this.navItems.filter((item) => !this.unpinnedNavKeys.includes(item.key));
+    },
+
+    unpinnedNavItems() {
+      return this.navItems.filter((item) => this.unpinnedNavKeys.includes(item.key));
+    },
+  },
+
+  async created() {
+    if (localStorage.getItem('darkMode') === '1') {
+      this.darkMode = true;
+    }
+
+    try {
+      await this.loadData();
+      this.state = 'success';
+    } catch (err) {
+      if (err.response && err.response.status === 401) {
+        if (this.$route.path !== '/auth/login') {
+          await this.$router.replace({
+            path: '/auth/login',
+            query: { return: this.$route.fullPath },
+          });
+        }
+        this.state = 'success';
+        return;
+      }
+
+      EventBus.$emit('i-snackbar', {
+        color: 'error',
+        text: getErrorMessage(err),
+      });
+      this.state = 'error';
+      socket.stop();
+    }
+  },
+
+  mounted() {
+    EventBus.$on('i-subscription', (e) => {
+      this.subscriptionDialog_feature = e.feature;
+      this.subscriptionDialog = true;
+    });
+
+    EventBus.$on('i-snackbar', (e) => {
+      this.snackbar = true;
+      this.snackbarColor = e.color;
+      this.snackbarText = e.text;
+    });
+
+    EventBus.$on('i-account-change', async () => {
+      await this.loadUserInfo();
+    });
+
+    EventBus.$on('i-show-drawer', async () => {
+      this.drawer = true;
+    });
+
+    EventBus.$on('i-nav-mini', (e) => {
+      this.navMini = !!(e && e.mini);
+    });
+
+    EventBus.$on('i-new-project', (e) => {
+      setTimeout(() => {
+        this.showNewProjectDialogue(e.projectType);
+      }, 500);
+    });
+
+    EventBus.$on('i-show-task', async (e) => {
+      if (parseInt(this.$route.query.t || '', 10) !== e.taskId) {
+        const query = { ...this.$route.query, t: e.taskId };
+        await this.$router.replace({ query });
+        return;
+      }
+
+      this.taskId = e.taskId;
+      await delay(1);
+      this.taskLogDialog = true;
+    });
+
+    EventBus.$on('i-open-last-project', async () => {
+      await this.trySelectMostSuitableProject();
+    });
+
+    EventBus.$on('i-user', async (e) => {
+      let text;
+
+      switch (e.action) {
+        case 'new':
+          text = `User ${e.item.name} created`;
+          break;
+        case 'edit':
+          text = `User ${e.item.name} saved`;
+          break;
+        case 'delete':
+          text = `User ${e.item.name} deleted`;
+          break;
+        default:
+          throw new Error('Unknown project action');
+      }
+
+      EventBus.$emit('i-snackbar', {
+        color: 'success',
+        text,
+      });
+
+      if (this.user && e.item.id === this.user.id) {
+        await this.loadUserInfo();
+      }
+    });
+
+    EventBus.$on('i-project', async (e) => {
+      let text;
+
+      const project = this.projects.find((p) => p.id === e.item.id) || e.item;
+      const projectName = project.name || `#${project.id}`;
+
+      switch (e.action) {
+        case 'new':
+          text = `Project ${projectName} created`;
+          break;
+        case 'edit':
+          text = `Project ${projectName} saved`;
+          break;
+        case 'delete':
+          text = `Project ${projectName} deleted`;
+          break;
+        case 'restore':
+          break;
+        default:
+          throw new Error('Unknown project action');
+      }
+
+      if (e.action === 'restore') {
+        const emptyKeys = (
+          await axios({
+            method: 'get',
+            url: `/api/project/${project.id}/keys`,
+            responseType: 'json',
+          })
+        ).data.filter((k) => k.empty);
+
+        this.restoreProjectResult = {
+          project: e.item,
+          emptyKeys: emptyKeys.length,
+        };
+        this.restoreProjectResultDialog = true;
+      } else {
+        EventBus.$emit('i-snackbar', {
+          color: 'success',
+          text,
+        });
+      }
+
+      await this.loadProjects();
+
+      switch (e.action) {
+        case 'new':
+        case 'restore':
+          await this.selectProject(e.item.id, { new_project: undefined });
+          break;
+        case 'delete':
+          if (this.projectId === e.item.id && this.projects.length > 0) {
+            await this.selectProject(this.projects[0].id);
+          }
+          break;
+        default:
+          break;
+      }
+    });
+  },
+
+  methods: {
+    async onSubscriptionKeyUpdates() {
+      EventBus.$emit('i-snackbar', {
+        color: 'success',
+        text: 'Subscription activated',
+      });
+
+      await this.loadUserInfo();
+    },
+
+    showNewProjectDialogue(projectType = '') {
+      if (!this.user.can_create_project) {
+        return;
+      }
+      this.newProjectDialog = true;
+      this.newProjectType = projectType;
+    },
+
+    async togglePin(key) {
+      if (this.unpinnedNavKeys.includes(key)) {
+        this.unpinnedNavKeys = this.unpinnedNavKeys.filter((k) => k !== key);
+      } else {
+        this.unpinnedNavKeys = [...this.unpinnedNavKeys, key];
+      }
+      await this.saveUnpinnedNavKeys();
+    },
+
+    async saveUnpinnedNavKeys() {
+      try {
+        await axios({
+          method: 'post',
+          url: '/api/user/options',
+          responseType: 'json',
+          data: { key: 'nav.unpinnedItems', value: JSON.stringify(this.unpinnedNavKeys) },
+        });
+      } catch (err) {
+        EventBus.$emit('i-snackbar', { color: 'error', text: getErrorMessage(err) });
+      }
+    },
+
+    applyLanguage(lang) {
+      if (typeof lang !== 'string' || lang === '') {
+        localStorage.removeItem('lang');
+        this.$i18n.locale = getSystemLang().flag;
+        return;
+      }
+
+      const locale = getLangInfo(lang).flag;
+      localStorage.setItem('lang', locale);
+      this.$i18n.locale = locale;
+    },
+
+    async selectLanguage(lang) {
+      const previousLang = localStorage.getItem('lang');
+      this.applyLanguage(lang);
+
+      if (this.user) {
+        try {
+          await axios({
+            method: 'post',
+            url: '/api/user/options',
+            responseType: 'json',
+            data: { key: 'lang', value: JSON.stringify(lang) },
+          });
+        } catch (err) {
+          this.applyLanguage(previousLang);
+          EventBus.$emit('i-snackbar', { color: 'error', text: getErrorMessage(err) });
+          return;
+        }
+      }
+
+      window.location.reload();
+    },
+
+    async onNewProjectDialogueClosed() {
+      const query = { ...this.$route.query, new_project: undefined };
+      await this.$router.replace({ query });
+    },
+
+    async onTaskLogDialogClosed() {
+      const query = { ...this.$route.query, t: undefined };
+      await this.$router.replace({ query });
+    },
+
+    async loadData() {
+      await this.loadUserInfo();
+
+      // Activate session and start socket only after confirming user is authenticated
+      socket.setSessionActive(true);
+      if (!socket.isRunning()) {
+        socket.start();
+      }
+
+      await this.loadProjects();
+
+      // try to find project and switch to it if URL not pointing to any project
+      if (
+        this.$route.path === '/'
+        || this.$route.path === '/project'
+        || this.$route.path.startsWith('/project/')
+      ) {
+        await this.trySelectMostSuitableProject();
+      }
+
+      // display task dialog if query param t specified
+      if (this.$route.query.t) {
+        const taskId = parseInt(this.$route.query.t || '', 10);
+        if (taskId) {
+          EventBus.$emit('i-show-task', { taskId });
+        }
+      }
+
+      if ((this.projects || []).length > 0 && this.$route.query.new_project != null) {
+        EventBus.$emit('i-new-project', { projectType: this.$route.query.new_project });
+      }
+    },
+
+    async trySelectMostSuitableProject() {
+      if (this.projects.length === 0) {
+        if (this.$route.path !== '/project/new') {
+          await this.$router.push({ path: '/project/new' });
+        }
+        return;
+      }
+
+      let projectId;
+
+      if (this.projectId) {
+        projectId = this.projectId;
+      }
+
+      if (
+        (projectId == null || !this.projects.some((p) => p.id === projectId))
+        && localStorage.getItem('projectId')
+      ) {
+        projectId = parseInt(localStorage.getItem('projectId'), 10);
+      }
+
+      if (projectId == null || !this.projects.some((p) => p.id === projectId)) {
+        projectId = this.projects[0].id;
+      }
+
+      if (projectId != null) {
+        await this.selectProject(projectId);
+      }
+    },
+
+    async selectProject(projectId, overriderQuery = {}) {
+      this.userRole = (
+        await axios({
+          method: 'get',
+          url: `/api/project/${projectId}/role`,
+          responseType: 'json',
+        })
+      ).data;
+
+      localStorage.setItem('projectId', projectId);
+      if (this.projectId === projectId) {
+        return;
+      }
+
+      let query = {};
+
+      switch (this.$route.path) {
+        case '/project/new':
+          query.new_project = '';
+          break;
+        default:
+          break;
+      }
+
+      query = {
+        ...query,
+        ...overriderQuery,
+      };
+
+      await this.$router.push({
+        path: `/project/${projectId}${window.location.search}`,
+        query,
+      });
+    },
+
+    async loadProjects() {
+      this.projects = (
+        await axios({
+          method: 'get',
+          url: '/api/projects',
+          responseType: 'json',
+        })
+      ).data;
+    },
+
+    async loadUserInfo() {
+      const [user, systemInfo, optionsResponse] = await Promise.all([
+        axios({
+          method: 'get',
+          url: '/api/user',
+          responseType: 'json',
+        }),
+        axios({
+          method: 'get',
+          url: '/api/info',
+          responseType: 'json',
+        }),
+        axios({
+          method: 'get',
+          url: '/api/user/options',
+          responseType: 'json',
+        }),
+      ]);
+
+      this.user = user.data;
+      this.systemInfo = systemInfo.data;
+
+      const options = optionsResponse.data || {};
+
+      if (options['nav.unpinnedItems'] != null) {
+        try {
+          this.unpinnedNavKeys = JSON.parse(options['nav.unpinnedItems']);
+        } catch {
+          // do nothing
+        }
+      }
+
+      if (options.lang != null) {
+        const currentLang = localStorage.getItem('lang');
+        try {
+          this.applyLanguage(JSON.parse(options.lang));
+        } catch {
+          this.applyLanguage(currentLang);
+        }
+      }
+    },
+
+    getProjectColor(projectData) {
+      const i = this.projects.length - this.projects.findIndex((p) => p.id === projectData.id);
+      return PROJECT_COLORS[i % PROJECT_COLORS.length];
+    },
+
+    getProjectInitials(projectData) {
+      const parts = projectData.name.split(/\s/);
+      if (parts.length >= 2) {
+        return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+      }
+      return parts[0].substr(0, 2).toUpperCase();
+    },
+
+    async restoreProject() {
+      const f = document.createElement('input');
+      f.setAttribute('type', 'file');
+      f.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (file) {
+          const reader = new FileReader();
+          reader.onload = async (ev) => {
+            const fileContent = ev.target.result;
+            try {
+              await axios.post('/api/projects/restore', fileContent).then(async (payload) => {
+                this.$router.push({ path: `/project/${payload.data.id}/history` });
+                this.state = 'success';
+                await this.loadProjects();
+              });
+            } catch (err) {
+              EventBus.$emit('i-snackbar', {
+                color: 'error',
+                text: getErrorMessage(err),
+              });
+            }
+          };
+          reader.readAsText(file);
+        }
+      });
+      f.click();
+    },
+
+    async signOut() {
+      this.snackbar = false;
+      this.snackbarColor = '';
+      this.snackbarText = '';
+
+      try {
+        await axios({
+          method: 'post',
+          url: '/api/auth/logout',
+          responseType: 'json',
+        });
+
+        socket.setSessionActive(false);
+        socket.stop();
+
+        if (this.$route.path !== '/auth/login') {
+          await this.$router.push({ path: '/auth/login' });
+          this.state = 'success';
+        }
+      } catch (err) {
+        EventBus.$emit('i-snackbar', {
+          color: 'error',
+          text: getErrorMessage(err),
+        });
+      }
+    },
+
+    refreshPage() {
+      const { location } = document;
+      document.location = location;
+    },
+  },
+};
+</script>

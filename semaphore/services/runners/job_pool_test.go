@@ -1,0 +1,690 @@
+package runners
+
+import (
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/semaphoreui/semaphore/db"
+	"github.com/semaphoreui/semaphore/pkg/task_logger"
+	"github.com/semaphoreui/semaphore/pro_interfaces"
+	"github.com/semaphoreui/semaphore/services/tasks"
+	"github.com/semaphoreui/semaphore/util"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func newTestJob(id int) *job {
+	return &job{
+		job:    &tasks.LocalExecutor{Task: db.Task{ID: id}},
+		taskID: id,
+	}
+}
+
+func initConfig(t *testing.T) {
+	prevCfg := util.Config
+	t.Cleanup(func() { util.Config = prevCfg })
+
+	util.Config = &util.ConfigType{
+		Runner: &util.RunnerConfig{
+			Executor:   &util.ExecutorConfig{},
+			Connection: &util.RunnerConnectionConfig{},
+		},
+	}
+
+}
+
+func TestJobPool_QueueOrder(t *testing.T) {
+	initConfig(t)
+
+	p := NewJobPool(nil)
+
+	assert.Equal(t, 0, p.queueLen())
+
+	p.enqueue(newTestJob(1))
+	p.enqueue(newTestJob(2))
+	p.enqueue(newTestJob(3))
+
+	assert.Equal(t, 3, p.queueLen())
+	assert.True(t, p.existsInQueue(2))
+	assert.False(t, p.existsInQueue(99))
+
+	// FIFO order.
+	j, ok := p.dequeue()
+	require.True(t, ok)
+	assert.Equal(t, 1, j.taskID)
+
+	j, ok = p.dequeue()
+	require.True(t, ok)
+	assert.Equal(t, 2, j.taskID)
+
+	j, ok = p.dequeue()
+	require.True(t, ok)
+	assert.Equal(t, 3, j.taskID)
+
+	_, ok = p.dequeue()
+	assert.False(t, ok)
+}
+
+func TestJobPool_RunningJobsLifecycle(t *testing.T) {
+	initConfig(t)
+
+	p := NewJobPool(nil)
+
+	assert.Equal(t, 0, p.runningJobsCount())
+	assert.Nil(t, p.getRunningJob(1))
+
+	rj := &runningJob{
+		job:    &tasks.LocalExecutor{Task: db.Task{ID: 1}},
+		status: task_logger.TaskRunningStatus,
+	}
+	p.addRunningJob(1, rj)
+
+	assert.Equal(t, 1, p.runningJobsCount())
+	assert.Same(t, rj, p.getRunningJob(1))
+
+	snapshot := p.snapshotRunningJobs()
+	assert.Len(t, snapshot, 1)
+	// Snapshot is a copy: deleting from it must not affect the pool.
+	delete(snapshot, 1)
+	assert.Equal(t, 1, p.runningJobsCount())
+
+	p.deleteRunningJob(1)
+	assert.Equal(t, 0, p.runningJobsCount())
+	assert.Nil(t, p.getRunningJob(1))
+}
+
+func TestJobPool_HasRunningJobs(t *testing.T) {
+	initConfig(t)
+
+	p := NewJobPool(nil)
+	assert.False(t, p.hasRunningJobs())
+
+	p.addRunningJob(1, &runningJob{
+		job:    &tasks.LocalExecutor{Task: db.Task{ID: 1}},
+		status: task_logger.TaskSuccessStatus, // finished
+	})
+	assert.False(t, p.hasRunningJobs())
+
+	p.addRunningJob(2, &runningJob{
+		job:    &tasks.LocalExecutor{Task: db.Task{ID: 2}},
+		status: task_logger.TaskRunningStatus, // not finished
+	})
+	assert.True(t, p.hasRunningJobs())
+}
+
+func TestJobPool_ApplyTerminatedJobs(t *testing.T) {
+	initConfig(t)
+
+	p := NewJobPool(nil)
+
+	// Running job: must be emergency stopped and removed.
+	lj := &tasks.LocalExecutor{Task: db.Task{ID: 1}}
+	rj := &runningJob{job: lj, status: task_logger.TaskRunningStatus}
+	lj.Logger = rj
+	p.addRunningJob(1, rj)
+
+	// Already finished job: must be removed without a status change or kill.
+	lj2 := &tasks.LocalExecutor{Task: db.Task{ID: 2}}
+	rj2 := &runningJob{job: lj2, status: task_logger.TaskSuccessStatus}
+	lj2.Logger = rj2
+	p.addRunningJob(2, rj2)
+
+	// Unknown task ID (99) must be a no-op.
+	p.applyTerminatedJobs([]int{1, 2, 99})
+
+	assert.Equal(t, task_logger.TaskStoppedStatus, rj.getStatus())
+	assert.True(t, lj.IsKilled())
+
+	assert.Equal(t, task_logger.TaskSuccessStatus, rj2.getStatus())
+	assert.False(t, lj2.IsKilled())
+
+	assert.Equal(t, 0, p.runningJobsCount())
+}
+
+func TestJobPool_UnregisterSendsRunnerToken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodDelete, r.Method)
+		assert.Equal(t, "/api/internal/runners", r.URL.Path)
+		assert.Equal(t, "runner-token", r.Header.Get("X-Runner-Token"))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+
+	previousConfig := util.Config
+	t.Cleanup(func() { util.Config = previousConfig })
+	util.Config = &util.ConfigType{
+		WebHost: srv.URL,
+		Runner: &util.RunnerConfig{
+			Token:      "runner-token",
+			Connection: &util.RunnerConnectionConfig{},
+		},
+	}
+
+	p := &JobPool{client: newHTTPClient()}
+
+	require.NoError(t, p.Unregister())
+}
+
+func TestJobPool_UnregisterDoesNotFollowRedirect(t *testing.T) {
+	var redirectedRequests atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		redirectedRequests.Add(1)
+		assert.Empty(t, r.Header.Get("X-Runner-Token"))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(target.Close)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", target.URL+"/api/internal/runners")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(server.Close)
+
+	previousConfig := util.Config
+	t.Cleanup(func() { util.Config = previousConfig })
+	util.Config = &util.ConfigType{
+		WebHost: server.URL,
+		Runner: &util.RunnerConfig{
+			Token:      "runner-token",
+			Connection: &util.RunnerConnectionConfig{},
+		},
+	}
+
+	p := &JobPool{client: newHTTPClient()}
+
+	assert.Error(t, p.Unregister())
+	assert.Zero(t, redirectedRequests.Load())
+}
+
+func TestJobPool_CheckNewJobsExecutorErrorUsesTaskProjectID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		err := json.NewEncoder(w).Encode(RunnerState{
+			NewJobs: []JobData{{
+				Task: db.Task{
+					ID:        42,
+					ProjectID: 7,
+				},
+			}},
+		})
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+
+	previousConfig := util.Config
+	util.Config = &util.ConfigType{
+		WebHost: server.URL,
+		Runner: &util.RunnerConfig{
+			Token:      "test-token",
+			Connection: &util.RunnerConnectionConfig{},
+		},
+	}
+	defer func() {
+		util.Config = previousConfig
+	}()
+
+	p := &JobPool{
+		runningJobs: make(map[int]*runningJob),
+		queue:       make([]*job, 0),
+		startedAt:   time.Now(),
+		client:      newHTTPClient(),
+	}
+
+	require.NotPanics(t, p.checkNewJobs)
+	assert.Equal(t, 0, p.queueLen())
+}
+
+// TestJobPool_ConcurrentAccess models the three actors that touch the pool
+// concurrently in production: the Run loop (dequeue + addRunningJob), the poll
+// goroutine (snapshot + delete + enqueue) and status readers. Run with -race to
+// catch concurrent map/slice access, which otherwise aborts the process with
+// "fatal error: concurrent map read and map write".
+func TestJobPool_ConcurrentAccess(t *testing.T) {
+	initConfig(t)
+
+	p := NewJobPool(nil)
+
+	const workers = 8
+	const iterations = 300
+
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+
+	// Running-jobs map mutators/readers.
+	for w := 0; w < workers; w++ {
+		base := w
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			for i := 0; i < iterations; i++ {
+				id := base*iterations + i
+				p.addRunningJob(id, &runningJob{
+					job:    &tasks.LocalExecutor{Task: db.Task{ID: id}},
+					status: task_logger.TaskRunningStatus,
+				})
+				p.getRunningJob(id)
+				p.runningJobsCount()
+				p.snapshotRunningJobs()
+				p.hasRunningJobs()
+				p.deleteRunningJob(id)
+			}
+		}()
+	}
+
+	// Queue mutators/readers.
+	for w := 0; w < workers; w++ {
+		base := w
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			for i := 0; i < iterations; i++ {
+				id := base*iterations + i
+				p.enqueue(newTestJob(id))
+				p.existsInQueue(id)
+				p.queueLen()
+				p.dequeue()
+			}
+		}()
+	}
+
+	close(start)
+	wg.Wait()
+}
+
+// TestJobPool_ReusesConnections guards against the TCP connection leak from
+// issue #3941: creating a new http.Client (and transport) per poll cycle left
+// one ESTABLISHED connection behind per request until ephemeral ports ran out.
+// With the shared client, many poll cycles must reuse a single connection.
+func TestJobPool_ReusesConnections(t *testing.T) {
+	prevCfg := util.Config
+	t.Cleanup(func() { util.Config = prevCfg })
+
+	var newConns int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("{}"))
+	}))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			atomic.AddInt32(&newConns, 1)
+		}
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	util.Config = &util.ConfigType{
+		WebHost: srv.URL,
+		Runner: &util.RunnerConfig{
+			Token:      "test-token",
+			Executor:   &util.ExecutorConfig{},
+			Connection: &util.RunnerConnectionConfig{},
+		},
+	}
+
+	p := NewJobPool(nil)
+
+	for i := 0; i < 10; i++ {
+		require.True(t, p.sendProgress())
+		p.checkNewJobs()
+	}
+
+	assert.Equal(t, int32(1), atomic.LoadInt32(&newConns))
+}
+
+func TestJobPool_checkNewJobs_ExecutorErrorWithoutCacheCleanProjectID(t *testing.T) {
+	prevCfg := util.Config
+	t.Cleanup(func() { util.Config = prevCfg })
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		state := RunnerState{
+			NewJobs: []JobData{
+				{
+					Task:        db.Task{ID: 1, ProjectID: 42, TemplateID: 1},
+					Template:    db.Template{ID: 1, App: db.AppAnsible},
+					Inventory:   db.Inventory{ID: 1},
+					Repository:  db.Repository{ID: 1},
+					Environment: db.Environment{ID: 1},
+				},
+			},
+			AccessKeys: map[int]db.AccessKey{},
+		}
+		require.NoError(t, json.NewEncoder(w).Encode(state))
+	}))
+	t.Cleanup(srv.Close)
+
+	util.Config = &util.ConfigType{
+		WebHost: srv.URL,
+		Runner: &util.RunnerConfig{
+			Token:      "test-token",
+			Executor:   &util.ExecutorConfig{},
+			Connection: &util.RunnerConnectionConfig{},
+		},
+	}
+
+	p := NewJobPool(nil)
+	p.provider = nil // simulate OSS k8s/docker stub or failed provider init
+
+	require.NotPanics(t, func() {
+		p.checkNewJobs()
+	})
+	assert.Equal(t, 0, p.queueLen())
+}
+
+// outputsCollectorStub is the pro collector seen from the runner: the job pool
+// only has to hand it to the executor provider.
+type outputsCollectorStub struct{}
+
+func (outputsCollectorStub) Begin(string, int) (pro_interfaces.TaskOutputsCapture, error) {
+	return nil, nil
+}
+
+func (outputsCollectorStub) Validate(document string) (*string, error) {
+	return &document, nil
+}
+
+func TestJobPool_SetTaskOutputsCollectorReachesLocalExecutor(t *testing.T) {
+	initConfig(t)
+
+	p := NewJobPool(nil)
+	collector := outputsCollectorStub{}
+	p.SetTaskOutputsCollector(collector)
+
+	executor, err := p.provider.NewExecutor(db.Task{ID: 1}, db.Template{App: db.AppBash}, db.Inventory{}, db.Repository{}, db.Environment{}, "", nil)
+	require.NoError(t, err)
+
+	local, ok := executor.(*tasks.LocalExecutor)
+	require.True(t, ok)
+	assert.Equal(t, collector, local.OutputsCollector)
+}
+
+func TestJobPool_SetTaskOutputsCollectorWithoutProvider(t *testing.T) {
+	initConfig(t)
+
+	p := &JobPool{}
+
+	assert.NotPanics(t, func() {
+		p.SetTaskOutputsCollector(outputsCollectorStub{})
+	})
+}
+
+// outputsExecutor is an executor that captured an outputs document, as the
+// local executor does after a successful run.
+type outputsExecutor struct {
+	*tasks.LocalExecutor
+	outputs *string
+}
+
+func (e *outputsExecutor) Outputs() *string { return e.outputs }
+
+func TestJobPool_TaskOutputs(t *testing.T) {
+	initConfig(t)
+	p := NewJobPool(nil)
+	document := `{"values":{"image_tag":"1.4.2"}}`
+
+	t.Run("workflow task on an executor with outputs", func(t *testing.T) {
+		rj := &runningJob{job: &outputsExecutor{LocalExecutor: &tasks.LocalExecutor{}, outputs: &document}}
+
+		outputs := p.taskOutputs(&job{workflowTask: true}, rj)
+
+		require.NotNil(t, outputs)
+		assert.Equal(t, document, *outputs)
+	})
+
+	t.Run("local executor without outputs", func(t *testing.T) {
+		rj := newTestRunningJob(1)
+
+		assert.Nil(t, p.taskOutputs(&job{workflowTask: true}, rj))
+		_, logs, _, _ := rj.getProgress()
+		assert.Empty(t, logs)
+	})
+
+	t.Run("task outside a workflow run", func(t *testing.T) {
+		rj := &runningJob{job: &outputsExecutor{LocalExecutor: &tasks.LocalExecutor{}, outputs: &document}}
+
+		assert.Nil(t, p.taskOutputs(&job{workflowTask: false}, rj))
+	})
+
+	t.Run("executor without outputs support leaves a log line", func(t *testing.T) {
+		rj := &runningJob{job: &MockDockerExecutor{}}
+
+		assert.Nil(t, p.taskOutputs(&job{workflowTask: true}, rj))
+
+		_, logs, _, _ := rj.getProgress()
+		require.Len(t, logs, 1)
+		assert.Contains(t, logs[0].Message, "not captured by this runner's executor")
+	})
+}
+
+// The outputs document rides in the progress report next to the status.
+func TestJobPool_SendProgressIncludesOutputs(t *testing.T) {
+	prevCfg := util.Config
+	t.Cleanup(func() { util.Config = prevCfg })
+
+	var mu sync.Mutex
+	var received RunnerProgress
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			mu.Lock()
+			defer mu.Unlock()
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&received))
+		}
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(srv.Close)
+
+	util.Config = &util.ConfigType{
+		WebHost: srv.URL,
+		Runner: &util.RunnerConfig{
+			Token:      "test-token",
+			Executor:   &util.ExecutorConfig{},
+			Connection: &util.RunnerConnectionConfig{},
+		},
+	}
+
+	p := NewJobPool(nil)
+	document := `{"values":{"image_tag":"1.4.2"}}`
+	rj := newTestRunningJob(7)
+	rj.finish(task_logger.TaskSuccessStatus, &document)
+	p.addRunningJob(7, rj)
+
+	require.True(t, p.sendProgress())
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, received.Jobs, 1)
+	assert.Equal(t, 7, received.Jobs[0].ID)
+	assert.Equal(t, task_logger.TaskSuccessStatus, received.Jobs[0].Status)
+	require.NotNil(t, received.Jobs[0].Outputs)
+	assert.Equal(t, document, *received.Jobs[0].Outputs)
+	// The terminal report was accepted, so the job leaves the running list.
+	assert.Nil(t, p.getRunningJob(7))
+}
+
+func TestJobProgress_OutputsOmittedWhenAbsent(t *testing.T) {
+	raw, err := json.Marshal(JobProgress{ID: 1, Status: task_logger.TaskRunningStatus})
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "outputs")
+}
+
+// Every phase that waits on the server must carry the configured budget: a
+// custom Transport starts from the zero value, so an unset field means "wait
+// forever", not the http.DefaultTransport value.
+func TestNewHTTPClientAppliesConnectionTimeout(t *testing.T) {
+	prevCfg := util.Config
+	t.Cleanup(func() { util.Config = prevCfg })
+
+	util.Config = &util.ConfigType{
+		Runner: &util.RunnerConfig{
+			Connection: &util.RunnerConnectionConfig{TimeoutSeconds: 7},
+		},
+	}
+
+	client := newHTTPClient()
+
+	transport, ok := client.Transport.(*http.Transport)
+	require.True(t, ok)
+	assert.Equal(t, 7*time.Second, transport.TLSHandshakeTimeout)
+	assert.Equal(t, 7*time.Second, transport.ResponseHeaderTimeout)
+	assert.NotNil(t, transport.DialContext)
+}
+
+// A server that accepts the connection and then goes silent used to hang the
+// poll goroutine forever; the processing guard then skipped every later cycle,
+// so the heartbeat stopped and the server declared the runner offline.
+func TestJobPoolSendProgressGivesUpOnSilentServer(t *testing.T) {
+	released := make(chan struct{})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		<-released
+	}))
+	// Cleanups run last-registered-first: the handler must be released before
+	// srv.Close, which blocks until every in-flight request returns.
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(released) })
+
+	prevCfg := util.Config
+	t.Cleanup(func() { util.Config = prevCfg })
+	util.Config = &util.ConfigType{
+		WebHost: srv.URL,
+		Runner: &util.RunnerConfig{
+			Token:      "runner-token",
+			Connection: &util.RunnerConnectionConfig{TimeoutSeconds: 1},
+		},
+	}
+
+	p := &JobPool{
+		runningJobs: make(map[int]*runningJob),
+		client:      newHTTPClient(),
+	}
+
+	done := make(chan bool, 1)
+	go func() { done <- p.sendProgress() }()
+
+	select {
+	case ok := <-done:
+		assert.False(t, ok, "a silent server must not count as a delivered report")
+	case <-time.After(10 * time.Second):
+		t.Fatal("sendProgress never returned: the request has no deadline")
+	}
+}
+
+// stalledBodyServer replies with the headers at once and then never finishes
+// the body, so the transport's ResponseHeaderTimeout does not fire. The handler
+// returns when the test ends.
+func stalledBodyServer(t *testing.T) *httptest.Server {
+	released := make(chan struct{})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("{"))
+		w.(http.Flusher).Flush()
+		<-released
+	}))
+	// Cleanups run last-registered-first: the handler must be released before
+	// srv.Close, which blocks until every in-flight request returns.
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(released) })
+
+	prevCfg := util.Config
+	t.Cleanup(func() { util.Config = prevCfg })
+	util.Config = &util.ConfigType{
+		WebHost: srv.URL,
+		Runner: &util.RunnerConfig{
+			Token:      "runner-token",
+			Connection: &util.RunnerConnectionConfig{TimeoutSeconds: 1},
+		},
+	}
+
+	return srv
+}
+
+// A server that sends the headers and then stalls the body is not covered by
+// ResponseHeaderTimeout. The body read must still give up within the connection
+// timeout, or the poll goroutine — and the heartbeat with it — hangs forever.
+func TestJobPoolSendProgressGivesUpOnStalledBody(t *testing.T) {
+	stalledBodyServer(t)
+
+	p := &JobPool{
+		runningJobs: make(map[int]*runningJob),
+		client:      newHTTPClient(),
+	}
+
+	done := make(chan bool, 1)
+	go func() { done <- p.sendProgress() }()
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("sendProgress never returned: the response body read has no deadline")
+	}
+}
+
+func TestJobPoolCheckNewJobsGivesUpOnStalledBody(t *testing.T) {
+	stalledBodyServer(t)
+
+	p := &JobPool{
+		runningJobs: make(map[int]*runningJob),
+		client:      newHTTPClient(),
+	}
+
+	done := make(chan struct{})
+	go func() {
+		p.checkNewJobs()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("checkNewJobs never returned: the response body read has no deadline")
+	}
+}
+
+// The response-body deadline is armed only once the headers arrive, so a slow
+// upload of a progress report (task logs) is never cut by it.
+func TestJobPoolDoRequestDoesNotBoundUpload(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(srv.Close)
+
+	prevCfg := util.Config
+	t.Cleanup(func() { util.Config = prevCfg })
+	util.Config = &util.ConfigType{
+		WebHost: srv.URL,
+		Runner: &util.RunnerConfig{
+			Connection: &util.RunnerConnectionConfig{TimeoutSeconds: 1},
+		},
+	}
+
+	p := &JobPool{client: newHTTPClient()}
+
+	// The upload takes longer than the connection timeout.
+	pr, pw := io.Pipe()
+	go func() {
+		for range 3 {
+			time.Sleep(500 * time.Millisecond)
+			_, _ = pw.Write([]byte("x"))
+		}
+		_ = pw.Close()
+	}()
+
+	req, err := http.NewRequest(http.MethodPut, srv.URL, pr)
+	require.NoError(t, err)
+
+	resp, release, err := p.doRequest(req)
+	require.NoError(t, err)
+	defer release()
+
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, "{}", string(body))
+}
