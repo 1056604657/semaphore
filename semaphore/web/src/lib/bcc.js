@@ -33,3 +33,11 @@ export function filterHosts(hosts, query, account, region) {
     && keywords.every((keyword) => [h.hostname, h.ip, h.account, h.id, ...(h.tags || [])]
       .some((part) => part.toLowerCase().includes(keyword))));
 }
+
+export function targetScope(targets) {
+  return {
+    hosts: targets.length,
+    accounts: new Set(targets.map((h) => h.account)).size,
+    regions: new Set(targets.map((h) => h.region)).size,
+  };
+}

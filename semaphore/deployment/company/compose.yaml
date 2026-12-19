@@ -16,7 +16,7 @@ services:
       retries: 20
 
   semaphore:
-    image: ${SEMAPHORE_IMAGE:-semaphore-ops:2.20.26-ops.3}
+    image: ${SEMAPHORE_IMAGE:-semaphore-ops:2.20.26-ops.4}
     pull_policy: never
     build:
       context: ../..

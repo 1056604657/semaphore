@@ -1,34 +1,81 @@
 <template>
-  <div>
-    <slot v-if="mode === 'native'" />
-    <v-input v-else :value="targets.length" :rules="[validate]" class="mb-2">
-      <div class="bcc-field">
-        <v-progress-linear v-if="mode === 'loading'" indeterminate />
-        <v-alert v-else-if="mode === 'error'" text dense color="error">
-          {{ $t('bcc.setupError') }}
-          <v-btn text small @click="describe">{{ $t('bcc.retry') }}</v-btn>
-        </v-alert>
-        <template v-else>
-          <div class="d-flex align-center justify-space-between">
-            <strong>{{ $t('bcc.targets') }} · {{ targets.length }}</strong>
-            <v-btn depressed color="primary" @click="open" data-testid="bcc-open">
-              <v-icon left small>mdi-server-network</v-icon>{{ $t('bcc.choose') }}
+  <section v-if="mode !== 'native'" :class="{ 'run-targets': mode === 'cloud' }">
+    <v-progress-linear v-if="mode === 'loading'" indeterminate />
+    <v-alert v-else-if="mode === 'error'" text dense color="error">
+      {{ $t('bcc.setupError') }}
+      <v-btn text small @click="describe">{{ $t('bcc.retry') }}</v-btn>
+    </v-alert>
+    <template v-else>
+      <div class="run-list-title">
+        <h3 class="run-section"><v-icon size="19">mdi-server-outline</v-icon>
+          {{ $t('bcc.targets') }}<span class="run-total">{{ targets.length }}</span>
+        </h3>
+        <v-btn v-if="targets.length" outlined color="primary" :disabled="disabled"
+          @click="open" data-testid="bcc-open">
+          <v-icon left small>mdi-plus</v-icon>{{ $t('bcc.editSelection') }}
+        </v-btn>
+      </div>
+      <div class="run-empty" v-if="!targets.length">
+        <ServerIllustration />
+        <strong>{{ $t('bcc.blank') }}</strong>
+        <p>{{ $t('bcc.blankHint') }}</p>
+        <v-btn depressed color="primary" @click="open" data-testid="bcc-open">
+          <v-icon left>mdi-plus</v-icon>{{ $t('bcc.choose') }}
+        </v-btn>
+      </div>
+      <template v-else>
+        <div class="run-list-tools">
+          <label class="run-search" for="target-search">
+            <v-icon size="18">mdi-magnify</v-icon>
+            <input type="search" id="target-search"
+              v-model="review" :aria-label="$t('bcc.reviewSearch')"
+              :placeholder="$t('bcc.reviewSearch')" @keydown.enter.prevent />
+          </label>
+          <v-btn text small :disabled="disabled" @click="clearAll">
+            <v-icon left small>mdi-trash-can-outline</v-icon>{{ $t('bcc.clear') }}
+          </v-btn>
+        </div>
+        <div class="run-review">
+          <table>
+            <thead>
+              <tr>
+                <th>{{ $t('bcc.hostname') }}</th>
+                <th>{{ $t('bcc.ip') }}</th>
+                <th>{{ $t('bcc.account') }}</th>
+                <th>{{ $t('bcc.region') }}</th>
+                <th><span class="sr-only">{{ $t('bcc.remove') }}</span></th>
+              </tr>
+            </thead>
+            <tbody class="bcc-summary">
+              <tr v-for="h in reviewed" :key="identity(h)">
+                <td><span class="run-host">{{ h.hostname }}</span>
+                  <small>{{ h.account }} · {{ h.region }}</small>
+                </td>
+                <td class="bcc-ip">{{ h.ip }}</td>
+                <td>{{ h.account }}</td>
+                <td>{{ h.region }}</td>
+                <td>
+                  <v-btn icon small :disabled="disabled" :aria-label="$t('bcc.remove') + h.hostname"
+                    @click="$emit('change', targets.filter(t => t !== h))">
+                    <v-icon size="17">mdi-close</v-icon>
+                  </v-btn>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-if="!reviewed.length" class="run-no-match">
+            {{ $t('bcc.empty') }}
+            <v-btn text small color="primary" @click="review = ''">
+              {{ $t('credentialReset') }}
             </v-btn>
           </div>
-          <div class="mt-2 text-caption" v-if="demo">{{ $t('bcc.previewHelp') }}</div>
-          <div class="bcc-summary">
-            <div v-for="h in targets" :key="identity(h)" class="d-flex align-center">
-              <span class="text-truncate" :title="h.hostname">{{ h.hostname }}</span>
-              <span class="bcc-ip ml-auto">{{ h.ip }}</span>
-              <v-btn icon small :aria-label="$t('bcc.remove')"
-                @click="$emit('change', targets.filter(t => t !== h))">
-                <v-icon small>mdi-close</v-icon>
-              </v-btn>
-            </div>
-          </div>
-        </template>
-      </div>
-    </v-input>
+        </div>
+        <div class="run-list-note">
+          <v-icon size="16">mdi-information-outline</v-icon>
+          {{ $t(review ? 'bcc.matchCount' : 'bcc.verify', { n: reviewed.length }) }}
+        </div>
+      </template>
+    </template>
 
     <v-dialog v-model="visible" max-width="1110" :fullscreen="$vuetify.breakpoint.xsOnly"
       content-class="bcc-modal" :retain-focus="true" @keydown.enter.stop>
@@ -53,7 +100,9 @@
           </v-btn>
         </header>
         <v-progress-linear :active="busy" indeterminate height="2" />
-        <div class="bcc-notice" v-if="demo || error || failed.length || stale.length">
+        <div class="bcc-notice"
+          v-if="demo || error || failed.length || stale.length || draft.length > 1000">
+          <div v-if="draft.length > 1000" role="alert">{{ $t('bcc.maximum') }}</div>
           <div v-if="demo">{{ $t('bcc.previewHelp') }}</div>
           <div v-if="error" role="alert">{{ $t('bcc.failed') }}</div>
           <div v-if="failed.length" role="alert">
@@ -158,24 +207,33 @@
           <span class="text-caption">{{ $t('bcc.hint') }}</span><v-spacer />
           <v-btn text @click="visible = false">{{ $t('cancel') }}</v-btn>
           <v-btn depressed color="primary" class="ml-2" data-testid="bcc-confirm"
-            :disabled="busy || error || !!stale.length || !draft.length || !!raw.trim()"
+            :disabled="busy || error || !!stale.length || !draft.length || !!raw.trim()
+              || draft.length > 1000"
             @click="confirm">{{ $t('bcc.confirm', { n: draft.length }) }}</v-btn>
         </footer>
       </v-card>
     </v-dialog>
-  </div>
+  </section>
 </template>
 <script>
 import axios from 'axios';
 import {
   identity, asTarget, filterHosts, matchInput,
 } from '@/lib/bcc';
+import ServerIllustration from './ServerIllustration.vue';
 
 export default {
-  props: { targets: Array, projectId: [Number, String], templateId: Number },
+  components: { ServerIllustration },
+  props: {
+    targets: Array,
+    projectId: [Number, String],
+    templateId: Number,
+    disabled: Boolean,
+  },
   data() {
     return {
       mode: 'loading',
+      review: '',
       visible: false,
       demo: false,
       busy: false,
@@ -196,6 +254,7 @@ export default {
     };
   },
   computed: {
+    reviewed() { return filterHosts(this.targets, this.review); },
     accounts() { return [...new Set(this.hosts.map((h) => h.account))]; },
     regions() { return [...new Set(this.hosts.map((h) => h.region))]; },
     results() { return filterHosts(this.hosts, this.query, this.account, this.region); },
@@ -216,6 +275,9 @@ export default {
     },
   },
   watch: {
+    mode(mode) { this.$emit('mode', mode); },
+    demo(demo) { this.$emit('demo', demo); },
+    targets(value) { if (!value.length) this.review = ''; },
     results() { this.page = 1; },
     page() { if (this.$refs.table) this.$refs.table.scrollTop = 0; },
     visible(value) { if (!value) this.controller?.abort(); },
@@ -224,9 +286,9 @@ export default {
   beforeDestroy() { this.controller?.abort(); },
   methods: {
     identity,
-    validate() {
-      if (this.mode !== 'cloud' || this.demo) return this.$t('bcc.noRun');
-      return !!this.targets.length || this.$t('bcc.required');
+    clearAll() {
+      this.review = '';
+      this.$emit('change', []);
     },
     async request(describe) {
       this.controller?.abort();
@@ -312,6 +374,7 @@ export default {
       this.manual = false;
     },
     confirm() {
+      this.review = '';
       this.$emit('change', this.draft.map(asTarget));
       this.visible = false;
     },
@@ -320,19 +383,11 @@ export default {
 </script>
 
 <style lang="scss">
-.bcc-field, .bcc-picker {
+.bcc-picker {
   --edge: rgba(116, 135, 155, .25);
   --soft: rgba(128, 151, 179, .075);
   --accent: rgba(26, 125, 225, .085);
   .bcc-ip { font: 13px/1.6 ui-monospace, Consolas, monospace; }
-}
-.bcc-field {
-  width: 100%;
-  padding: 12px;
-  border-radius: 7px;
-  border: 1px solid var(--edge);
-  .bcc-summary { max-height: 148px; overflow: auto; font-size: 14px; }
-  .bcc-summary > div { margin-top: 6px; border-top: 1px solid var(--edge); padding-top: 4px; }
 }
 .bcc-picker {
   display: flex !important;

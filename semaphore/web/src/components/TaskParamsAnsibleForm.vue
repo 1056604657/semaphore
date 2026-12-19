@@ -1,18 +1,8 @@
 <template>
   <div>
 
-    <CloudTargets
-      v-if="templateId && templateParams.allow_override_limit"
-      :project-id="projectId"
-      :template-id="templateId"
-      :targets="params.bcc_targets || []"
-      @change="setTargets"
-    >
-      <ArgsPicker :vars="params.limit" @change="setLimit" :title="$t('limit')"
-        :arg-title="$t('limit')" :add-arg-title="$t('addLimit')" />
-    </CloudTargets>
     <ArgsPicker
-      v-else-if="templateParams.allow_override_limit"
+      v-if="showLimit && templateParams.allow_override_limit"
       :vars="params.limit"
       @change="setLimit"
       :title="$t('limit')"
@@ -38,6 +28,18 @@
       :add-arg-title="$t('addSkippedTag')"
     />
 
+    <div v-if="cloud" class="run-options">
+      <label v-for="opt in options" :key="opt.name" :for="opt.name" class="run-option">
+        <span>
+          <strong>{{ $t('bcc.' + opt.name) }}</strong>
+          <code>{{ opt.flag }}</code>
+          <small>{{ $t('bcc.' + opt.name + 'Help') }}</small>
+        </span>
+        <input type="checkbox" role="switch" :id="opt.name" :aria-checked="!!params[opt.name]"
+          :checked="params[opt.name]"
+          @change="updateValue(opt.name, $event.target.checked)" />
+      </label>
+    </div>
     <v-row no-gutters>
       <v-col v-if="templateParams.allow_debug">
         <v-checkbox
@@ -65,7 +67,7 @@
           hide-details
         ></v-slider>
       </v-col>
-      <v-col v-if="!templateParams.hide_dry_run">
+      <v-col v-if="!cloud && !templateParams.hide_dry_run">
         <v-checkbox
           class="mt-0"
           :input-value="params.dry_run"
@@ -76,7 +78,7 @@
           </template>
         </v-checkbox>
       </v-col>
-      <v-col v-if="!templateParams.hide_diff">
+      <v-col v-if="!cloud && !templateParams.hide_diff">
         <v-checkbox
           class="mt-0"
           :input-value="params.diff"
@@ -110,8 +112,6 @@
 
 import ArgsPicker from '@/components/ArgsPicker.vue';
 
-import CloudTargets from '@/components/CloudTargets.vue';
-
 const APP_PARAMS = {
   ansible: [
     'diff',
@@ -127,10 +127,10 @@ const APP_PARAMS = {
 };
 
 export default {
-  components: { ArgsPicker, CloudTargets },
+  components: { ArgsPicker },
   props: {
-    templateId: Number,
-    projectId: [Number, String],
+    cloud: Boolean,
+    showLimit: { type: Boolean, default: true },
     value: Object,
     app: String,
     templateParams: Object,
@@ -150,6 +150,15 @@ export default {
     };
   },
 
+  computed: {
+    options() {
+      return [
+        { name: 'dry_run', flag: '--check' },
+        { name: 'diff', flag: '--diff' },
+      ].filter((opt) => !this.templateParams[`hide_${opt.name}`]);
+    },
+  },
+
   created() {
     this.params = {
       ...this.value,
@@ -165,11 +174,6 @@ export default {
 
     setTags(tags) {
       this.updateValue('tags', tags);
-    },
-
-    setTargets(targets) {
-      this.params = { ...this.params, bcc_targets: targets };
-      this.setLimit(targets.map((target) => target.hostname));
     },
 
     setLimit(limit) {

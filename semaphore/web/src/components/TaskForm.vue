@@ -4,8 +4,14 @@
     lazy-validation
     v-model="formValid"
     v-if="isLoaded()"
-    @submit.prevent="save()"
+    @submit.prevent="(!hasPicker || targetMode === 'native') && save()"
+    :class="{ 'run-layout': cloud }"
   >
+    <div :class="{ 'run-body': cloud }">
+    <div :class="{ 'run-settings': cloud }">
+    <h3 v-if="cloud" class="run-section">
+      <v-icon size="19">mdi-tune-variant</v-icon>{{ $t('bcc.settings') }}
+    </h3>
     <v-alert
       :value="formError"
       color="error"
@@ -54,7 +60,14 @@
       style="margin-bottom: 16px; margin-top: 4px;"
     ></v-skeleton-loader>
 
+    <label v-if="cloud" class="run-note" for="task-note">
+      {{ $t('bcc.note') }} <span>{{ $t('bcc.optional') }}</span>
+      <textarea rows="3" id="task-note" v-model="item.message"
+        :placeholder="$t('bcc.noteHint')"
+        :disabled="formSaving" />
+    </label>
     <v-text-field
+      v-else
       v-model="item.message"
       :label="$t('messageOptional')"
       :disabled="formSaving"
@@ -173,8 +186,8 @@
       v-if="template.app === 'ansible'"
       v-model="item.params"
       :key="template.id"
-      :project-id="projectId"
-      :template-id="template.id"
+      :cloud="cloud"
+      :show-limit="!hasPicker || targetMode === 'native'"
       :app="template.app"
       :template-params="template.task_params || {}"
     />
@@ -193,11 +206,39 @@
       @change="setArgs"
     />
 
+    <div v-if="cloud" class="run-user">
+      <v-icon size="17">mdi-account-outline</v-icon>{{ $t('bcc.user') }}
+      <code>ansible</code>
+    </div>
+    </div>
+    <CloudTargets v-if="hasPicker" :key="template.id"
+      :project-id="projectId" :template-id="template.id"
+      :targets="targets" :disabled="formSaving"
+      @mode="setMode" @demo="demo = $event" @change="setTargets" />
+    </div>
+    <footer v-if="cloud" class="run-footer">
+      <div class="run-scope" aria-live="polite">
+        <v-icon size="19">mdi-layers-triple-outline</v-icon>
+        <span v-if="!targets.length">{{ $t('bcc.waiting') }}</span>
+        <span v-else>{{ $t('bcc.scope', scope) }}</span>
+        <span v-if="demo" class="run-demo">{{ $t('bcc.demoOnly') }}</span>
+      </div>
+      <div class="run-actions">
+        <v-btn text :disabled="formSaving" @click="$emit('cancel')">{{ $t('cancel') }}</v-btn>
+        <v-btn depressed color="primary" :loading="formSaving"
+          :disabled="!canRun" data-testid="editDialog-save" @click="save()">
+          <v-icon left size="20">mdi-play</v-icon>
+          {{ $t(item.params.dry_run ? 'bcc.runCheck' : 'bcc.run') }}
+        </v-btn>
+      </div>
+    </footer>
   </v-form>
 </template>
 <script>
 /* eslint-disable import/no-extraneous-dependencies,import/extensions */
 
+import CloudTargets from '@/components/CloudTargets.vue';
+import { targetScope } from '@/lib/bcc';
 import ItemFormBase from '@/components/ItemFormBase';
 import axios from 'axios';
 import ArgsPicker from '@/components/ArgsPicker.vue';
@@ -216,6 +257,7 @@ export default {
   },
 
   components: {
+    CloudTargets,
     TaskParamsAnsibleForm,
     TaskParamsTerraformForm,
     ArgsPicker,
@@ -223,6 +265,8 @@ export default {
 
   data() {
     return {
+      targetMode: 'loading',
+      demo: false,
       buildTasks: null,
       hasCommit: null,
       editedEnvironment: null,
@@ -241,6 +285,17 @@ export default {
   },
 
   computed: {
+    hasPicker() {
+      return this.template.app === 'ansible' && this.template.task_params?.allow_override_limit;
+    },
+    cloud() { return this.hasPicker && this.targetMode === 'cloud'; },
+    targets() { return this.item?.params?.bcc_targets || []; },
+    scope() { return targetScope(this.targets); },
+    canRun() {
+      return this.cloud && !this.demo && this.targets.length > 0
+        && this.targets.length <= 1000 && !this.formSaving;
+    },
+
     needInventory() {
       return this.canRead && this.needField('inventory') && this.template.task_params?.allow_override_inventory;
     },
@@ -325,6 +380,19 @@ export default {
 
   methods: {
 
+    setMode(mode) {
+      this.targetMode = mode;
+      this.$emit('cloud', this.cloud);
+    },
+
+    setTargets(targets) {
+      this.$set(this.item, 'params', {
+        ...this.item.params,
+        bcc_targets: targets,
+        limit: targets.map((target) => target.hostname),
+      });
+    },
+
     setArgs(args) {
       this.item.arguments = JSON.stringify(args || []);
     },
@@ -357,7 +425,7 @@ export default {
       }
 
       Object.keys(v).forEach((field) => {
-        this.item[field] = v[field];
+        this.$set(this.item, field, field === 'params' ? { ...v[field] } : v[field]);
       });
 
       this.editedEnvironment = JSON.parse(v.environment || '{}');
@@ -372,6 +440,10 @@ export default {
     },
 
     beforeSave() {
+      if (this.hasPicker && this.targetMode !== 'native'
+          && (!this.cloud || this.demo || !this.targets.length || this.targets.length > 1000)) {
+        throw new Error(this.$t('bcc.noRun'));
+      }
       this.item.environment = JSON.stringify(this.editedEnvironment);
       this.item.secret = JSON.stringify(this.editedSecretEnvironment);
     },
@@ -382,7 +454,7 @@ export default {
       this.item.template_id = this.template.id;
 
       if (!this.item.params) {
-        this.item.params = {};
+        this.$set(this.item, 'params', {});
       }
 
       ['tags', 'limit', 'skip_tags'].forEach((param) => {

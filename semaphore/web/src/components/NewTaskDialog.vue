@@ -1,6 +1,11 @@
 <template>
   <EditDialog
     v-model="dialog"
+    ref="editor"
+    :max-width="cloud ? 1080 : 400"
+    :content-class="cloud ? 'run-dialog' : ''"
+    :hide-buttons="cloud"
+    :no-body-paddings="cloud"
     :save-button-text="$t(TEMPLATE_TYPE_ACTION_TITLES[template?.type || ''])"
     :title="$t('newTask')"
     @save="closeDialog"
@@ -8,14 +13,32 @@
     test-id="newTaskDialog"
   >
     <template v-slot:title={}>
+      <div v-if="cloud" class="run-heading">
+        <span class="run-mark"><v-icon color="white" size="26">mdi-console</v-icon></span>
+        <div class="run-title">
+          <div><strong :title="template.name">{{ template.name }}</strong>
+            <span class="run-app">Ansible</span>
+          </div>
+          <div class="run-path" :title="template.playbook">{{ template.playbook }}</div>
+        </div>
+        <span class="run-provider">
+          <v-icon size="18">mdi-cloud-outline</v-icon> {{ $t('bcc.title') }}
+        </span>
+      </div>
+      <template v-else>
       <v-icon small class="mr-4">{{ TEMPLATE_TYPE_ICONS[template?.type || ''] }}</v-icon>
       <span class="breadcrumbs__item">{{ templateTitle }}</span>
       <v-icon>mdi-chevron-right</v-icon>
       <span class="breadcrumbs__item">{{ $t('newTask') }}</span>
+      </template>
     </template>
 
     <template v-slot:form="{ onSave, onError, needSave, needReset }">
       <TaskForm
+        v-if="dialog"
+        :key="template?.id"
+        @cloud="cloud = $event"
+        @cancel="$refs.editor.close()"
         :project-id="projectId"
         item-id="new"
         :template="template"
@@ -29,6 +52,7 @@
     </template>
   </EditDialog>
 </template>
+<style lang="scss" src="./cloudTask.scss"></style>
 <script>
 import { TEMPLATE_TYPE_ACTION_TITLES, TEMPLATE_TYPE_ICONS } from '@/lib/constants';
 import TaskForm from './TaskForm.vue';
@@ -51,12 +75,14 @@ export default {
   data() {
     return {
       dialog: false,
+      cloud: false,
       TEMPLATE_TYPE_ACTION_TITLES,
       TEMPLATE_TYPE_ICONS,
     };
   },
   watch: {
     async dialog(val) {
+      if (!val) this.cloud = false;
       this.$emit('input', val);
     },
 
