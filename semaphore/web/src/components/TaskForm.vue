@@ -172,6 +172,9 @@
     <TaskParamsAnsibleForm
       v-if="template.app === 'ansible'"
       v-model="item.params"
+      :key="template.id"
+      :project-id="projectId"
+      :template-id="template.id"
       :app="template.app"
       :template-params="template.task_params || {}"
     />

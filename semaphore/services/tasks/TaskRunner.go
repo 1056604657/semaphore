@@ -14,6 +14,7 @@ import (
 	"github.com/semaphoreui/semaphore/pkg/tz"
 	"github.com/semaphoreui/semaphore/pro_interfaces"
 	"github.com/semaphoreui/semaphore/services/audit"
+	"github.com/semaphoreui/semaphore/services/bcc"
 	"github.com/semaphoreui/semaphore/services/server"
 	"github.com/semaphoreui/semaphore/services/tasks/hooks"
 
@@ -256,6 +257,19 @@ func (t *TaskRunner) run() {
 
 	}
 
+	if t.Inventory.Type == db.InventoryBCC || t.Task.Params["bcc_targets"] != nil {
+		err = t.prepareCloudInventory()
+		if t.job.IsKilled() || t.Task.Status == task_logger.TaskStoppingStatus {
+			t.SetStatus(task_logger.TaskStoppedStatus)
+			return
+		}
+		if err != nil {
+			t.Log(err.Error())
+			t.SetStatus(task_logger.TaskFailStatus)
+			return
+		}
+	}
+
 	// For locally-executed tasks, mint a JWT and pass it to the LocalJob so it
 	// can be exposed to the playbook as SEMAPHORE_JWT. Remote runners receive
 	// the JWT inside the JobData payload returned by the API.
@@ -496,6 +510,39 @@ func (t *TaskRunner) startAutorunTasks() {
 			continue
 		}
 	}
+}
+
+func (t *TaskRunner) prepareCloudInventory() error {
+	if !bcc.Authorized(t.pool.store, t.Task) {
+		return errors.New("BCC task permission denied")
+	}
+	local, ok := t.job.(*LocalExecutor)
+	if !ok {
+		return errors.New("BCC requires local execution")
+	}
+	tpl, err := t.pool.store.GetTemplate(t.Task.ProjectID, t.Task.TemplateID)
+	if err != nil || tpl.InventoryID == nil || *tpl.InventoryID != t.Inventory.ID {
+		return errors.New("BCC template changed")
+	}
+	inv, err := t.pool.store.GetInventory(t.Task.ProjectID, t.Inventory.ID)
+	if err != nil || inv.Inventory != t.Inventory.Inventory {
+		return errors.New("BCC inventory changed")
+	}
+	targets, err := bcc.Selection(t.Task, tpl, inv)
+	if err != nil {
+		return err
+	}
+	result, err := bcc.Discover(context.Background(), inv, t.pool.store, t.pool.encryptionService)
+	if err != nil {
+		return err
+	}
+	content, err := bcc.Inventory(targets, result)
+	if err != nil {
+		return err
+	}
+	local.Inventory.Type = db.InventoryStaticYaml
+	local.Inventory.Inventory = content
+	return nil
 }
 
 func (t *TaskRunner) prepareError(err error, errMsg string) error {

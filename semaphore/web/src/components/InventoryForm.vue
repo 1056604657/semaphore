@@ -88,6 +88,34 @@
       dense
     ></v-select>
 
+    <div v-if="item.type === 'bcc'" class="mb-4">
+      <v-switch v-model="cloud.demo" inset dense class="mt-0" hide-details
+        :label="$t('bcc.preview')" />
+      <v-alert text dense color="info" class="mt-3">
+        {{ $t(cloud.demo ? 'bcc.previewHelp' : 'bcc.configHelp') }}
+      </v-alert>
+      <template v-if="!cloud.demo">
+        <div v-for="(row, index) in cloud.accounts" :key="index" class="d-flex align-start">
+          <v-autocomplete outlined dense :label="$t('bcc.credential')" :items="cloudKeys"
+            item-text="name" item-value="id" v-model="row.key_id" style="width: 42%"
+            :rules="[v => !!v || $t('bcc.required')]"
+            @change="fillAccount(row)" />
+          <v-text-field outlined dense class="mx-2" style="width: 30%" maxlength="40"
+            v-model.trim="row.name" :label="$t('bcc.account')"
+            :rules="[v => !!v || $t('bcc.required')]" />
+          <v-combobox outlined dense style="width: 22%" :label="$t('bcc.region')"
+            :items="['bj', 'gz', 'su', 'sh', 'cd', 'wh', 'bd', 'hkg']" v-model="row.region"
+            :rules="[v => /^[a-z][a-z0-9-]{0,19}$/.test(v || '') || $t('bcc.regionCode')]" />
+          <v-btn icon :aria-label="$t('bcc.remove')" :disabled="cloud.accounts.length === 1"
+            @click="cloud.accounts.splice(index, 1)"><v-icon small>mdi-close</v-icon></v-btn>
+        </div>
+        <v-btn text color="primary" :disabled="cloud.accounts.length >= 100"
+          @click="cloud.accounts.push({region: 'bj'})">
+          <v-icon left>mdi-plus</v-icon>{{ $t('bcc.addAccount') }}
+        </v-btn>
+      </template>
+    </div>
+
     <HighlightedCard v-if="item.type === 'file'" class="pb-1" style="padding-top: 5px !important;">
       <template>
         <v-select
@@ -217,9 +245,13 @@ export default {
         id: 'static-yaml',
         name: 'Static YAML',
       }, {
+        id: 'bcc',
+        name: this.$t('bcc.title'),
+      }, {
         id: 'file',
         name: 'File',
       }],
+      cloud: { demo: false, accounts: [{ region: 'bj' }] },
       keys: null,
       repositories: null,
       runnerTags: null,
@@ -234,6 +266,9 @@ export default {
         return null;
       }
       return this.keys.filter((key) => ['ssh', 'login_password', 'none'].includes(key.type));
+    },
+    cloudKeys() {
+      return (this.loginPasswordKeys || []).filter((key) => !key.source_storage_type);
     },
     loginPasswordKeys() {
       if (this.keys == null) {
@@ -272,7 +307,22 @@ export default {
       return this.$t('inventory_path_outside');
     },
 
+    afterLoadData() {
+      const cfg = this.item.type === 'bcc' ? JSON.parse(this.item.inventory) : {};
+      this.cloud = { demo: !!cfg.demo, accounts: cfg.accounts?.length ? cfg.accounts : [{ region: 'bj' }] };
+    },
+
+    fillAccount(row) {
+      if (!row.name) {
+        const key = this.cloudKeys.find((k) => k.id === row.key_id);
+        this.$set(row, 'name', key?.name?.slice(0, 40) || '');
+      }
+    },
+
     beforeSave() {
+      if (this.item.type === 'bcc') {
+        this.item.inventory = JSON.stringify(this.cloud.demo ? { demo: true } : this.cloud);
+      }
       // The repository selector is only shown for "file" inventories; a value
       // left over from a previous type must not be submitted.
       if (this.item.type !== 'file') {

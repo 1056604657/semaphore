@@ -91,6 +91,7 @@ func AddInventory(w http.ResponseWriter, r *http.Request) {
 	switch inventory.Type {
 	case db.InventoryStatic,
 		db.InventoryStaticYaml,
+		db.InventoryBCC,
 		db.InventoryFile,
 		db.InventoryTofuWorkspace,
 		db.InventoryTerraformWorkspace:
@@ -102,7 +103,7 @@ func AddInventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := db.ValidateInventory(helpers.Store(r), &inventory)
+	err := validateInventory(helpers.Store(r), &inventory)
 	if err != nil {
 		helpers.WriteError(w, err)
 		return
@@ -158,7 +159,7 @@ func UpdateInventory(w http.ResponseWriter, r *http.Request) {
 
 	switch inventory.Type {
 	case db.InventoryTerraformWorkspace, db.InventoryTofuWorkspace:
-	case db.InventoryStatic, db.InventoryStaticYaml:
+	case db.InventoryStatic, db.InventoryStaticYaml, db.InventoryBCC:
 	case db.InventoryFile:
 	default:
 		helpers.WriteErrorStatus(w,
@@ -167,7 +168,7 @@ func UpdateInventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := db.ValidateInventory(helpers.Store(r), &inventory); err != nil {
+	if err := validateInventory(helpers.Store(r), &inventory); err != nil {
 		helpers.WriteError(w, err)
 		return
 	}

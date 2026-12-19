@@ -487,7 +487,7 @@ definitions:
               type: string
             type:
               type: string
-              enum: [static, static-yaml, file]
+              enum: [static, static-yaml, bcc, file]
       environments:
         type: array
         items:
@@ -1013,7 +1013,7 @@ definitions:
         description: Repository holding the inventory file. Used only by a "file" inventory; for any other type it is dropped and stored as null.
       type:
         type: string
-        enum: [static, static-yaml, file, terraform-workspace]
+        enum: [static, static-yaml, bcc, file, terraform-workspace]
 
   Inventory:
     type: object
@@ -1040,7 +1040,7 @@ definitions:
         x-nullable: true
       type:
         type: string
-        enum: [static, static-yaml, file, terraform-workspace]
+        enum: [static, static-yaml, bcc, file, terraform-workspace]
 
   Integration:
     type: object
@@ -4494,6 +4494,41 @@ paths:
 
 
   # tasks
+  /project/{project_id}/tasks/targets:
+    parameters:
+      - $ref: "#/parameters/project_id"
+    post:
+      tags:
+        - task
+      summary: List current BCC targets for an authorized Ansible template
+      description: >
+        Requires task run permission. Uses the fixed inventory and credentials of the project.
+        A native inventory returns enabled=false. Demo inventories cannot run tasks.
+        Submit the selected id, account, region, hostname and ip in params.bcc_targets
+        and the corresponding ordered hostnames in params.limit when creating a task.
+      parameters:
+        - name: describe
+          in: query
+          type: integer
+          enum: [1]
+          description: Only return enabled and demo flags, without querying BCC.
+        - name: task
+          in: body
+          required: true
+          schema:
+            type: object
+            required: [template_id]
+            properties:
+              template_id:
+                type: integer
+      responses:
+        200:
+          description: Flags or the current hosts, failed account regions, total sources and demo flag
+        400:
+          description: Invalid template or inventory configuration
+        403:
+          description: Cannot run this template
+
   /project/{project_id}/tasks:
     parameters:
       - $ref: "#/parameters/project_id"

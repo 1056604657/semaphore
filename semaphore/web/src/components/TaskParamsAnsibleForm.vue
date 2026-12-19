@@ -1,8 +1,18 @@
 <template>
   <div>
 
+    <CloudTargets
+      v-if="templateId && templateParams.allow_override_limit"
+      :project-id="projectId"
+      :template-id="templateId"
+      :targets="params.bcc_targets || []"
+      @change="setTargets"
+    >
+      <ArgsPicker :vars="params.limit" @change="setLimit" :title="$t('limit')"
+        :arg-title="$t('limit')" :add-arg-title="$t('addLimit')" />
+    </CloudTargets>
     <ArgsPicker
-      v-if="templateParams.allow_override_limit"
+      v-else-if="templateParams.allow_override_limit"
       :vars="params.limit"
       @change="setLimit"
       :title="$t('limit')"
@@ -100,6 +110,8 @@
 
 import ArgsPicker from '@/components/ArgsPicker.vue';
 
+import CloudTargets from '@/components/CloudTargets.vue';
+
 const APP_PARAMS = {
   ansible: [
     'diff',
@@ -109,13 +121,16 @@ const APP_PARAMS = {
     'tags',
     'skip_tags',
     'limit',
+    'bcc_targets',
     'skip_galaxy_install',
   ],
 };
 
 export default {
-  components: { ArgsPicker },
+  components: { ArgsPicker, CloudTargets },
   props: {
+    templateId: Number,
+    projectId: [Number, String],
     value: Object,
     app: String,
     templateParams: Object,
@@ -150,6 +165,11 @@ export default {
 
     setTags(tags) {
       this.updateValue('tags', tags);
+    },
+
+    setTargets(targets) {
+      this.params = { ...this.params, bcc_targets: targets };
+      this.setLimit(targets.map((target) => target.hostname));
     },
 
     setLimit(limit) {

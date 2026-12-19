@@ -332,6 +332,7 @@ func Route(
 	// Start and Stop tasks
 	projectTaskStart := authenticatedAPI.PathPrefix("/project/{project_id}").Subrouter()
 	projectTaskStart.Use(projects.ProjectMiddleware, taskController.NewTaskMiddleware, taskController.GetTaskPermissionsMiddleware, projects.GetMustCanMiddleware(db.CanRunProjectTasks))
+	projectTaskStart.Path("/tasks/targets").HandlerFunc(taskController.CloudTargets(encryptionService)).Methods("POST")
 	projectTaskStart.Path("/tasks").HandlerFunc(taskController.AddTask).Methods("POST")
 
 	projectTaskStop := authenticatedAPI.PathPrefix("/project/{project_id}").Subrouter()

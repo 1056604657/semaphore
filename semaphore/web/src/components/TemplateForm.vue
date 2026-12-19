@@ -300,6 +300,8 @@
           v-if="canRead && needField('inventory')"
         ></v-autocomplete>
 
+        <v-alert v-if="isBCC" dense text color="info">{{ $t('bcc.templateHelp') }}</v-alert>
+
         <v-autocomplete
           v-model="item.environment_ids"
           :label="fieldLabel('environment')"
@@ -491,6 +493,7 @@
             class="mt-0"
             :label="$t('allowCliArgsInTask')"
             v-model="item.allow_override_args_in_task"
+            v-if="!isBCC"
           />
 
           <v-tooltip
@@ -519,7 +522,7 @@
             class="mt-0"
             :label="$t('allowInventoryInTask')"
             v-model="allow_override_inventory"
-            v-if="needField('allow_override_inventory')"
+            v-if="!isBCC && needField('allow_override_inventory')"
           />
         </div>
       </v-col>
@@ -531,7 +534,7 @@
           </h2>
 
           <ArgsPicker
-            v-if="needField('limit')"
+            v-if="!isBCC && needField('limit')"
             :vars="item.task_params.limit"
             @change="setLimit"
             :title="$t('limit')"
@@ -600,7 +603,7 @@
             class="mt-0"
             :label="$t('allowLimitInTask')"
             v-model="item.task_params.allow_override_limit"
-            v-if="needField('allow_override_limit')"
+            v-if="!isBCC && needField('allow_override_limit')"
           />
 
           <v-checkbox
@@ -943,6 +946,11 @@ export default {
         }
       }
       return ret;
+    },
+
+    isBCC() {
+      return this.app === 'ansible' && (this.inventory || [])
+        .some((inv) => inv.id === this.item?.inventory_id && inv.type === 'bcc');
     },
 
     allow_override_inventory: {
@@ -1324,6 +1332,14 @@ export default {
     },
 
     async beforeSave() {
+      if (this.isBCC) {
+        if (this.args.length) throw new Error(this.$t('bcc.clearArgs'));
+        this.item.arguments = '[]';
+        this.item.allow_override_args_in_task = false;
+        this.item.task_params.allow_override_inventory = false;
+        this.item.task_params.allow_override_limit = true;
+        this.item.task_params.limit = [];
+      }
       if (this.cronFormat == null || this.cronFormat === '') {
         return;
       }

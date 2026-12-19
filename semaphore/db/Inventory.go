@@ -5,6 +5,7 @@ import "github.com/semaphoreui/semaphore/pkg/common_errors"
 type InventoryType string
 
 const (
+	InventoryBCC        InventoryType = "bcc"
 	InventoryStatic     InventoryType = "static"
 	InventoryStaticYaml InventoryType = "static-yaml"
 	// InventoryFile means that it is path to the Ansible inventory file

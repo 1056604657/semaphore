@@ -2,6 +2,7 @@ package sql
 
 import (
 	"database/sql"
+	"encoding/json"
 
 	"github.com/Masterminds/squirrel"
 	"github.com/semaphoreui/semaphore/db"
@@ -14,8 +15,44 @@ func (d *SqlDb) GetAccessKey(projectID int, accessKeyID int) (key db.AccessKey, 
 	return
 }
 
-func (d *SqlDb) GetAccessKeyRefs(projectID int, keyID int) (db.ObjectReferrers, error) {
-	return d.getObjectRefs(projectID, db.AccessKeyProps, keyID)
+func (d *SqlDb) GetAccessKeyRefs(projectID int, keyID int) (refs db.ObjectReferrers, err error) {
+	refs, err = d.getObjectRefs(projectID, db.AccessKeyProps, keyID)
+	if err != nil {
+		return
+	}
+	cloud, err := d.bccKeyRefs(projectID, keyID)
+	if err != nil {
+		return
+	}
+	refs.Inventories = append(refs.Inventories, cloud...)
+	return
+}
+
+// A BCC account key is referenced inside the inventory JSON, outside of the
+// standard SSH and become foreign keys. Only scan BCC inventories in this project.
+func (d *SqlDb) bccKeyRefs(projectID, keyID int) ([]db.ObjectReferrer, error) {
+	inventories, err := d.GetInventories(projectID, db.RetrieveQueryParams{}, []db.InventoryType{db.InventoryBCC})
+	if err != nil {
+		return nil, err
+	}
+	var refs []db.ObjectReferrer
+	for _, inv := range inventories {
+		var cfg struct {
+			Accounts []struct {
+				KeyID int `json:"key_id"`
+			} `json:"accounts"`
+		}
+		if err = json.Unmarshal([]byte(inv.Inventory), &cfg); err != nil {
+			return nil, err
+		}
+		for _, a := range cfg.Accounts {
+			if a.KeyID == keyID {
+				refs = append(refs, db.ObjectReferrer{ID: inv.ID, Name: inv.Name})
+				break
+			}
+		}
+	}
+	return refs, nil
 }
 
 func (d *SqlDb) GetAccessKeys(projectID int, options db.GetAccessKeyOptions, params db.RetrieveQueryParams) (keys []db.AccessKey, err error) {
@@ -171,6 +208,13 @@ func (d *SqlDb) CreateAccessKey(key db.AccessKey) (newKey db.AccessKey, err erro
 }
 
 func (d *SqlDb) DeleteAccessKey(projectID int, accessKeyID int) error {
+	refs, err := d.bccKeyRefs(projectID, accessKeyID)
+	if err != nil {
+		return err
+	}
+	if len(refs) > 0 {
+		return db.ErrInvalidOperation
+	}
 	return d.deleteObject(projectID, db.AccessKeyProps, accessKeyID)
 }
 

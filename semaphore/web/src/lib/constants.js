@@ -160,7 +160,7 @@ export const APP_INVENTORY_TITLE = {
 };
 
 export const APP_INVENTORY_TYPES = {
-  ansible: ['static', 'file', 'static-yaml'],
+  ansible: ['static', 'file', 'static-yaml', 'bcc'],
   terraform: ['terraform-workspace'],
   tofu: ['tofu-workspace'],
   terragrunt: ['terragrunt-workspace'],
