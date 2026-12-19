@@ -1,6 +1,0 @@
-- name: Show selected inventory names only
-  hosts: "{{ target }}"
-  gather_facts: false
-  tasks:
-    - ansible.builtin.debug:
-        var: inventory_hostname
