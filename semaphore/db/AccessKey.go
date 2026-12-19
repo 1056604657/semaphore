@@ -2,7 +2,9 @@ package db
 
 import (
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type AccessKeyType string
@@ -55,6 +57,12 @@ type AccessKey struct {
 
 	ProjectID *int `db:"project_id" json:"project_id" backup:"-"`
 
+	// Optional, non-secret management fields. A nil value on update preserves
+	// the existing field for older API clients. An empty string clears it.
+	Custodian *string `db:"custodian" json:"custodian,omitempty"`
+	Purpose   *string `db:"purpose" json:"purpose,omitempty"`
+	RotateOn  *string `db:"rotate_on" json:"rotate_on,omitempty"`
+
 	// Secret used internally, do not assign this field.
 	// You should use methods SerializeSecret to fill this field.
 	Secret      *string `db:"secret" json:"-" backup:"-"`
@@ -97,6 +105,23 @@ type AccessKey struct {
 	SourceStorageType *AccessKeySourceStorageType `db:"source_storage_type" json:"source_storage_type,omitempty"`
 
 	Synchronized bool `db:"synchronized" json:"synchronized,omitempty"`
+}
+
+// ValidateManagement checks the calendar date independently of secret expiry.
+func (key *AccessKey) ValidateManagement() error {
+	if key.Custodian != nil && (utf8.RuneCountInString(*key.Custodian) > 80 || strings.ContainsRune(*key.Custodian, 0)) {
+		return fmt.Errorf("invalid custodian (maximum 80 characters)")
+	}
+	if key.Purpose != nil && (utf8.RuneCountInString(*key.Purpose) > 200 || strings.ContainsRune(*key.Purpose, 0)) {
+		return fmt.Errorf("invalid purpose (maximum 200 characters)")
+	}
+	if key.RotateOn != nil && *key.RotateOn != "" {
+		date, err := time.Parse(time.DateOnly, *key.RotateOn)
+		if err != nil || date.Year() == 0 {
+			return fmt.Errorf("rotate_on must be a valid YYYY-MM-DD date")
+		}
+	}
+	return nil
 }
 
 func (key *AccessKey) IsNativelyReadOnly() bool {

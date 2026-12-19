@@ -219,3 +219,48 @@ func TestUpdateKey_RejectsUnknownType(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "Invalid key type")
 	assert.Empty(t, svc.updated, "store must not be touched on rejection")
 }
+
+func TestCredentialManagementRoundTrip(t *testing.T) {
+	f, ctrl := newKeyFixture(t)
+	project := strconv.Itoa(f.project.ID)
+	body := `{"name":"ops","type":"string","project_id":` + project + `,"string":"sensitive-test-value","custodian":"运维组","purpose":"资产查询","rotate_on":"2028-02-29"}`
+	req, _ := f.request(http.MethodPost, body, nil, nil)
+	w := httptest.NewRecorder()
+	ctrl.AddKey(w, req)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	assert.NotContains(t, w.Body.String(), "sensitive-test-value")
+	var created db.AccessKey
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+	require.Equal(t, new("运维组"), created.Custodian)
+	require.Equal(t, new("资产查询"), created.Purpose)
+	require.Equal(t, new("2028-02-29"), created.RotateOn)
+	ciphertext := storedSecret(t, f, created.ID)
+
+	update := func(fields string, expected int) db.AccessKey {
+		t.Helper()
+		body := `{"id":` + strconv.Itoa(created.ID) + `,"name":"renamed","type":"string","project_id":` + project + fields + `}`
+		req, _ := f.request(http.MethodPut, body, map[string]any{"accessKey": created}, nil)
+		w := httptest.NewRecorder()
+		ctrl.UpdateKey(w, req)
+		require.Equal(t, expected, w.Code, w.Body.String())
+		key, err := f.store.GetAccessKey(f.project.ID, created.ID)
+		require.NoError(t, err)
+		return key
+	}
+	legacy := update("", http.StatusNoContent)
+	assert.Equal(t, created.RotateOn, legacy.RotateOn)
+	invalid := update(`,"rotate_on":"2027-02-29"`, http.StatusBadRequest)
+	assert.Equal(t, created.RotateOn, invalid.RotateOn)
+	edited := update(`,"rotate_on":"","purpose":"巡检"`, http.StatusNoContent)
+	assert.Equal(t, new(""), edited.RotateOn)
+	assert.Equal(t, created.Custodian, edited.Custodian)
+	assert.Equal(t, new("巡检"), edited.Purpose)
+	assert.Equal(t, ciphertext, storedSecret(t, f, created.ID))
+
+	req, _ = f.request(http.MethodGet, "", nil, nil)
+	w = httptest.NewRecorder()
+	GetKeys(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "巡检")
+	assert.NotContains(t, w.Body.String(), "sensitive-test-value")
+}

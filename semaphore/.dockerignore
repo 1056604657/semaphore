@@ -3,3 +3,7 @@ deployment/company/.env
 deployment/company/known_hosts
 deployment/company/*.dump
 vendor/
+
+web/.env*
+api/public/
+bin/

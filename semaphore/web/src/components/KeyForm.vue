@@ -17,6 +17,35 @@
       dense
     />
 
+    <div class="d-flex flex-wrap" style="gap: 12px">
+      <v-text-field
+        v-model.trim="item.custodian"
+        :label="$t('credentialContact')"
+        :disabled="formSaving"
+        maxlength="80"
+        outlined dense
+      />
+      <v-text-field
+        v-model="item.rotate_on"
+        :label="$t('rotationDate')"
+        type="date"
+        min="0001-01-01"
+        max="9999-12-31"
+        :disabled="formSaving || item.type === 'none'"
+        outlined dense
+      />
+    </div>
+    <v-text-field
+      v-model.trim="item.purpose"
+      :label="$t('credentialPurpose')"
+      :disabled="formSaving"
+      :hint="$t('credentialVisibility')"
+      persistent-hint
+      maxlength="200"
+      class="mb-4"
+      outlined dense
+    />
+
     <v-card
       class="mb-6"
       :color="$vuetify.theme.dark ? '#212121' : 'white'"
@@ -24,7 +53,7 @@
     >
       <v-tabs fixed-tabs v-model="sourceStorageTypeIndex">
         <v-tab :disabled="formSaving || !canEditSecrets || isSynced" style="padding: 0"
-          >Local</v-tab
+          >{{ $t('credentialLocal') }}</v-tab
         >
         <v-tab
           v-if="isPro"
@@ -34,8 +63,12 @@
             Storage
           </v-tab
         >
-        <v-tab :disabled="formSaving || !canEditSecrets || isSynced" style="padding: 0">Env</v-tab>
-        <v-tab :disabled="formSaving || !canEditSecrets || isSynced" style="padding: 0">File</v-tab>
+        <v-tab :disabled="formSaving || !canEditSecrets || isSynced" style="padding: 0">
+          {{ $t('credentialEnv') }}
+        </v-tab>
+        <v-tab :disabled="formSaving || !canEditSecrets || isSynced" style="padding: 0">
+          {{ $t('credentialFile') }}
+        </v-tab>
       </v-tabs>
 
       <div
@@ -103,7 +136,7 @@
       dense
     />
 
-    <v-alert v-if="isReadOnly" type="info" text>Read-only secret storage chosen.</v-alert>
+    <v-alert v-if="isReadOnly" type="info" text>{{ $t('credentialReadOnly') }}</v-alert>
 
     <v-text-field
       v-model="item.login_password.login"
@@ -156,7 +189,7 @@
     <v-text-field
       v-model="item.ssh.passphrase"
       :append-icon="showSSHPassphrase ? 'mdi-eye' : 'mdi-eye-off'"
-      label="Passphrase (Optional)"
+      :label="$t('credentialPassphrase')"
       :class="{ 'masked-secret-input': !showSSHPassphrase }"
       v-if="!isReadOnly && item.type === 'ssh'"
       :disabled="formSaving || !canEditSecrets"
@@ -167,7 +200,7 @@
 
     <v-checkbox
       v-model="item.generate_ssh_key"
-      label="Generate SSH Key"
+      :label="$t('credentialGenerate')"
       v-if="!isReadOnly && item.type === 'ssh'"
       :disabled="formSaving || !canEditSecrets"
       class="mt-0 mb-3"
@@ -190,7 +223,7 @@
       v-if="!item.override_secret && item.type === 'ssh' && !isNew && hasGeneratedPublicKey"
       class="mb-4"
     >
-      <div class="pb-1">Public key:</div>
+      <div class="pb-1">{{ $t('credentialPublicKey') }}</div>
       <div style="position: relative">
         <pre
           style="
@@ -212,7 +245,7 @@
           text
           @click="showPublicKey = !showPublicKey"
         >
-          {{ showPublicKey ? 'Hide' : 'Show' }}
+          {{ showPublicKey ? $t('hide') : $t('credentialShow') }}
         </v-btn>
 
         <CopyClipboardButton
@@ -225,7 +258,7 @@
     <v-checkbox
         style="position: absolute; bottom: 18px;"
         v-model="item.override_secret"
-        :label="$t('override')"
+        :label="$t('credentialOverride')"
         v-if="!isNew"
         hide-details
         class="mt-0"
@@ -308,20 +341,18 @@ export default {
       return this.item?.source_storage_type;
     },
 
+    storageOptions() {
+      return this.isPro ? [undefined, 'vault', 'env', 'file'] : [undefined, 'env', 'file'];
+    },
+
     sourceStorageTypeIndex: {
       get() {
-        return (
-          {
-            vault: 1,
-            env: 2,
-            file: 3,
-          }[this.item.source_storage_type] || 0
-        );
+        return Math.max(0, this.storageOptions.indexOf(this.item.source_storage_type));
       },
       set(index) {
         this.item = {
           ...this.item,
-          source_storage_type: [undefined, 'vault', 'env', 'file'][index],
+          source_storage_type: this.storageOptions[index],
         };
       },
     },
@@ -362,6 +393,10 @@ export default {
     },
 
     beforeSave() {
+      if (this.item.type === 'none') {
+        this.item.rotate_on = '';
+      }
+
       // The checkbox is hidden for non-ssh types and read-only storages but
       // keeps its value, and the server rejects generate_ssh_key in both cases.
       // Generation only makes sense when the secret is being overridden.

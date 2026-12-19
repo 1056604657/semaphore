@@ -16,7 +16,11 @@ services:
       retries: 20
 
   semaphore:
-    image: ${SEMAPHORE_IMAGE:-semaphoreui/semaphore:v2.20.26}
+    image: ${SEMAPHORE_IMAGE:-semaphore-ops:2.20.26-ops.1}
+    pull_policy: never
+    build:
+      context: ../..
+      dockerfile: deployment/company/Dockerfile
     restart: unless-stopped
     depends_on:
       postgres:

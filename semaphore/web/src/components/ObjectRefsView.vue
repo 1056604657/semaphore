@@ -1,6 +1,7 @@
 <template>
   <div class="object-refs-view">
     <v-alert
+      v-if="!hideWarning"
       type="warning"
     >
       {{ $t('theCantBeDeletedBecauseItUsedByTheResourcesBelow', {objectTitle: objectTitle}) }}
@@ -43,6 +44,7 @@
 export default {
   props: {
     objectRefs: Object,
+    hideWarning: Boolean,
     projectId: Number,
     objectTitle: String,
   },

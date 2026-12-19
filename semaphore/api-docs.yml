@@ -768,6 +768,17 @@ definitions:
   AccessKeyRequest:
     type: object
     properties:
+      custodian:
+        type: string
+        maxLength: 80
+        description: Non-secret contact name. Omit to preserve, send an empty string to clear.
+      purpose:
+        type: string
+        maxLength: 200
+        description: Non-secret usage description. Omit to preserve, send an empty string to clear.
+      rotate_on:
+        type: string
+        description: Rotation reminder date (YYYY-MM-DD). Omit to preserve, send an empty string to clear. Does not expire the key.
       id:
         type: integer
       name:
@@ -819,6 +830,17 @@ definitions:
   AccessKey:
     type: object
     properties:
+      custodian:
+        type: string
+        maxLength: 80
+        description: Non-secret contact name. Omit to preserve, send an empty string to clear.
+      purpose:
+        type: string
+        maxLength: 200
+        description: Non-secret usage description. Omit to preserve, send an empty string to clear.
+      rotate_on:
+        type: string
+        description: Rotation reminder date (YYYY-MM-DD). Omit to preserve, send an empty string to clear. Does not expire the key.
       id:
         type: integer
       name:

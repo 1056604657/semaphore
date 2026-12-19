@@ -86,6 +86,19 @@ func (d *SqlDb) UpdateAccessKey(key db.AccessKey) error {
 	query := "update access_key set name=?"
 	args = append(args, key.Name)
 
+	if key.Custodian != nil {
+		query += ", custodian=?"
+		args = append(args, key.Custodian)
+	}
+	if key.Purpose != nil {
+		query += ", purpose=?"
+		args = append(args, key.Purpose)
+	}
+	if key.RotateOn != nil {
+		query += ", rotate_on=?"
+		args = append(args, key.RotateOn)
+	}
+
 	if !key.IgnorePlain {
 		query += ", plain=?"
 		args = append(args, key.Plain)
@@ -113,77 +126,32 @@ func (d *SqlDb) UpdateAccessKey(key db.AccessKey) error {
 
 func (d *SqlDb) CreateAccessKey(key db.AccessKey) (newKey db.AccessKey, err error) {
 
-	var insertID int
-
-	if key.IgnorePlain {
-		insertID, err = d.insert(
-			"id",
-			"insert into access_key ("+
-				"name, "+
-				"type, "+
-				"project_id, "+
-				"secret, "+
-				"environment_id, "+
-				"owner, "+
-				"storage_id, "+
-				"source_storage_id, "+
-				"source_storage_key, "+
-				"source_storage_type, "+
-				"synchronized, "+
-				"task_id, "+
-				"expire_at) "+
-				"values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-			key.Name,
-			key.Type,
-			key.ProjectID,
-			key.Secret,
-			key.EnvironmentID,
-			key.Owner,
-			key.StorageID,
-			key.SourceStorageID,
-			key.SourceStorageKey,
-			key.SourceStorageType,
-			key.Synchronized,
-			key.TaskID,
-			key.ExpireAt,
-		)
-	} else {
-		insertID, err = d.insert(
-			"id",
-			"insert into access_key ("+
-				"name, "+
-				"type, "+
-				"project_id, "+
-				"secret, "+
-				"plain, "+
-				"environment_id, "+
-				"owner, "+
-				"storage_id, "+
-				"source_storage_id, "+
-				"source_storage_key, "+
-				"source_storage_type, "+
-				"synchronized, "+
-				"task_id, "+
-				"expire_at) "+
-				"values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-			key.Name,
-			key.Type,
-			key.ProjectID,
-			key.Secret,
-			key.Plain,
-			key.EnvironmentID,
-			key.Owner,
-			key.StorageID,
-			key.SourceStorageID,
-			key.SourceStorageKey,
-			key.SourceStorageType,
-			key.Synchronized,
-			key.TaskID,
-			key.ExpireAt,
-		)
-
+	values := map[string]any{
+		"name": key.Name, "type": key.Type, "project_id": key.ProjectID,
+		"secret": key.Secret, "environment_id": key.EnvironmentID,
+		"owner": key.Owner, "storage_id": key.StorageID,
+		"source_storage_id": key.SourceStorageID, "source_storage_key": key.SourceStorageKey,
+		"source_storage_type": key.SourceStorageType, "synchronized": key.Synchronized,
+		"task_id": key.TaskID, "expire_at": key.ExpireAt,
+	}
+	if !key.IgnorePlain {
+		values["plain"] = key.Plain
+	}
+	if key.Custodian != nil {
+		values["custodian"] = key.Custodian
+	}
+	if key.Purpose != nil {
+		values["purpose"] = key.Purpose
+	}
+	if key.RotateOn != nil {
+		values["rotate_on"] = key.RotateOn
 	}
 
+	query, args, err := squirrel.Insert("access_key").SetMap(values).ToSql()
+	if err != nil {
+		return
+	}
+	insertID, err := d.insert("id", query, args...)
 	if err != nil {
 		return
 	}
