@@ -62,13 +62,20 @@ func (c *TaskController) CloudTargets(decrypt bcc.Decryptor) http.HandlerFunc {
 			return
 		}
 		if r.URL.Query().Get("describe") == "1" {
-			helpers.WriteJSON(w, http.StatusOK, map[string]bool{"enabled": true, "demo": cfg.Demo})
+			providers := []string{"bcc"}
+			if cfg.Demo {
+				providers = append(providers, "volcengine")
+			}
+			helpers.WriteJSON(w, http.StatusOK, map[string]any{"enabled": true, "demo": cfg.Demo, "providers": providers})
 			return
 		}
 		hosts, err := bcc.Discover(r.Context(), inv, c.store, decrypt)
 		if err != nil {
 			helpers.WriteErrorStatus(w, err.Error(), http.StatusBadRequest)
 			return
+		}
+		if r.URL.Query().Get("preview_clouds") == "1" {
+			hosts = hosts.WithPreviewClouds()
 		}
 		helpers.WriteJSON(w, http.StatusOK, hosts)
 	}

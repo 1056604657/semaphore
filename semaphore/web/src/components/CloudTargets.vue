@@ -11,7 +11,7 @@
           {{ $t('bcc.targets') }}<span class="run-total">{{ targets.length }}</span>
         </h3>
         <v-btn v-if="targets.length" outlined color="primary" :disabled="disabled"
-          @click="open" data-testid="bcc-open">
+          @click="open()" data-testid="bcc-open">
           <v-icon left small>mdi-plus</v-icon>{{ $t('bcc.editSelection') }}
         </v-btn>
       </div>
@@ -19,7 +19,7 @@
         <ServerIllustration />
         <strong>{{ $t('bcc.blank') }}</strong>
         <p>{{ $t('bcc.blankHint') }}</p>
-        <v-btn depressed color="primary" @click="open" data-testid="bcc-open">
+        <v-btn depressed color="primary" @click="open()" data-testid="bcc-open">
           <v-icon left>mdi-plus</v-icon>{{ $t('bcc.choose') }}
         </v-btn>
       </div>
@@ -41,7 +41,7 @@
               <tr>
                 <th>{{ $t('bcc.hostname') }}</th>
                 <th>{{ $t('bcc.ip') }}</th>
-                <th>{{ $t('bcc.account') }}</th>
+                <th>{{ $t(providers.length > 1 ? 'bcc.cloudAccount' : 'bcc.account') }}</th>
                 <th>{{ $t('bcc.region') }}</th>
                 <th><span class="sr-only">{{ $t('bcc.remove') }}</span></th>
               </tr>
@@ -49,13 +49,14 @@
             <tbody class="bcc-summary">
               <tr v-for="h in reviewed" :key="identity(h)">
                 <td><span class="run-host">{{ h.hostname }}</span>
-                  <small>{{ h.account }} · {{ h.region }}</small>
+                  <small>{{ accountLabel(h) }} · {{ h.region }}</small>
                 </td>
                 <td class="bcc-ip">{{ h.ip }}</td>
-                <td>{{ h.account }}</td>
+                <td>{{ accountLabel(h) }}</td>
                 <td>{{ h.region }}</td>
                 <td>
-                  <v-btn icon small :disabled="disabled" :aria-label="$t('bcc.remove') + h.hostname"
+                  <v-btn icon small :disabled="disabled"
+                    :aria-label="$t('bcc.remove') + ' ' + h.hostname"
                     @click="$emit('change', targets.filter(t => t !== h))">
                     <v-icon size="17">mdi-close</v-icon>
                   </v-btn>
@@ -72,7 +73,8 @@
         </div>
         <div class="run-list-note">
           <v-icon size="16">mdi-information-outline</v-icon>
-          {{ $t(review ? 'bcc.matchCount' : 'bcc.verify', { n: reviewed.length }) }}
+          {{ review ? $tc('bcc.matchCount', reviewed.length, { n: reviewed.length })
+            : $t('bcc.verify') }}
         </div>
       </template>
     </template>
@@ -87,13 +89,15 @@
           <div class="ml-3">
             <h2>{{ $t('bcc.choose') }}</h2>
             <div class="text-caption">
-              {{ $t('bcc.title') }} · {{ $t('bcc.sources', { n: total }) }}
+              {{ $tc('bcc.sources', sourceCount, { n: sourceCount }) }}
               <span v-if="updated"> · {{ updated }}</span>
             </div>
           </div>
           <v-spacer />
-          <v-btn text color="primary" :loading="busy" @click="refresh">
-            <v-icon left small>mdi-refresh</v-icon>{{ $t('bcc.refresh') }}
+          <CloudSourceMenu :value="provider" :providers="providers" @select="switchSource" />
+          <v-btn text color="primary" :loading="busy" @click="refresh"
+            class="bcc-refresh" :aria-label="$t('bcc.refresh')">
+            <v-icon left small>mdi-refresh</v-icon><span>{{ $t('bcc.refresh') }}</span>
           </v-btn>
           <v-btn icon :aria-label="$t('cancel')" @click="visible = false">
             <v-icon>mdi-close</v-icon>
@@ -106,10 +110,10 @@
           <div v-if="demo">{{ $t('bcc.previewHelp') }}</div>
           <div v-if="error" role="alert">{{ $t('bcc.failed') }}</div>
           <div v-if="failed.length" role="alert">
-            {{ $t('bcc.partial') }} {{ failed.join('、') }}
+            {{ $t('bcc.partial') }} {{ failed.join($t('bcc.separator')) }}
           </div>
           <div v-if="stale.length" role="alert">{{ $t('bcc.changed') }}
-            {{ stale.map(h => h.hostname).join('、') }}
+            {{ stale.map(h => h.hostname).join($t('bcc.separator')) }}
             <v-btn small text color="error" @click="discardStale">{{ $t('bcc.remove') }}</v-btn>
           </div>
         </div>
@@ -131,7 +135,7 @@
           <v-btn depressed color="primary" :disabled="busy || error || !raw.trim()"
             @click="addInput">{{ $t('bcc.match') }}</v-btn>
           <div class="error--text" v-if="missing.length">
-            {{ $t('bcc.missing') }} {{ missing.join('、') }}
+            {{ $t('bcc.missing') }} {{ missing.join($t('bcc.separator')) }}
           </div>
         </div>
         <div class="bcc-body">
@@ -144,7 +148,7 @@
                     :indeterminate.prop="pagePartial" @change="togglePage" /></th>
                   <th>{{ $t('bcc.hostname') }}</th>
                   <th>{{ $t('bcc.ip') }}</th>
-                  <th>{{ $t('bcc.account') }}</th>
+                  <th>{{ $t(providers.length > 1 ? 'bcc.cloudAccount' : 'bcc.account') }}</th>
                   <th>{{ $t('bcc.region') }}</th>
                   <th>{{ $t('bcc.status') }}</th>
                 </tr></thead>
@@ -156,10 +160,10 @@
                       :checked="selected.has(identity(h))" :aria-label="h.hostname + ' ' + h.ip"
                       @click.stop @change="toggle(h)" /></td>
                     <td class="bcc-name">{{ h.hostname || '—' }}
-                      <small class="bcc-source">{{ h.account }} · {{ h.region }}</small>
+                      <small class="bcc-source">{{ accountLabel(h) }} · {{ h.region }}</small>
                     </td>
                     <td class="bcc-ip">{{ h.ip || '—' }}</td>
-                    <td>{{ h.account }}</td>
+                    <td>{{ accountLabel(h) }}</td>
                     <td>{{ h.region }}</td>
                     <td><span :class="['bcc-state', { live: !h.blocked }]">
                       {{ status(h) }}
@@ -175,7 +179,7 @@
               </div>
             </div>
             <div class="bcc-pages">
-              <span>{{ $t('bcc.count', { n: results.length }) }}</span>
+              <span>{{ $tc('bcc.count', results.length, { n: results.length }) }}</span>
               <v-spacer />
               <v-btn icon small :disabled="page === 1" :aria-label="$t('bcc.prev')"
                 @click="page--"><v-icon>mdi-chevron-left</v-icon></v-btn>
@@ -195,7 +199,7 @@
               <div v-for="h in draft" :key="identity(h)" class="bcc-picked">
                 <div><strong>{{ h.hostname }}</strong>
                   <div class="bcc-ip">{{ h.ip }}</div>
-                  <small>{{ h.account }} · {{ h.region }}</small>
+                  <small>{{ accountLabel(h) }} · {{ h.region }}</small>
                 </div>
                 <v-btn icon small :aria-label="$t('bcc.remove') + ' ' + h.hostname"
                   @click="remove(h)"><v-icon small>mdi-close</v-icon></v-btn>
@@ -218,12 +222,13 @@
 <script>
 import axios from 'axios';
 import {
-  identity, asTarget, filterHosts, matchInput,
+  identity, asTarget, filterHosts, matchInput, byProvider, providerOf, selectedProvider,
 } from '@/lib/bcc';
+import CloudSourceMenu from './CloudSourceMenu.vue';
 import ServerIllustration from './ServerIllustration.vue';
 
 export default {
-  components: { ServerIllustration },
+  components: { ServerIllustration, CloudSourceMenu },
   props: {
     targets: Array,
     projectId: [Number, String],
@@ -233,6 +238,8 @@ export default {
   data() {
     return {
       mode: 'loading',
+      providers: ['bcc'],
+      provider: 'bcc',
       review: '',
       visible: false,
       demo: false,
@@ -254,10 +261,15 @@ export default {
     };
   },
   computed: {
+    sourceHosts() { return byProvider(this.hosts, this.provider); },
+    sourceCount() {
+      if (this.provider === 'all' || this.providers.length === 1) return this.total;
+      return new Set(this.sourceHosts.map((h) => JSON.stringify([h.account, h.region]))).size;
+    },
     reviewed() { return filterHosts(this.targets, this.review); },
-    accounts() { return [...new Set(this.hosts.map((h) => h.account))]; },
-    regions() { return [...new Set(this.hosts.map((h) => h.region))]; },
-    results() { return filterHosts(this.hosts, this.query, this.account, this.region); },
+    accounts() { return [...new Set(this.sourceHosts.map((h) => h.account))]; },
+    regions() { return [...new Set(this.sourceHosts.map((h) => h.region))]; },
+    results() { return filterHosts(this.sourceHosts, this.query, this.account, this.region); },
     pages() { return Math.max(1, Math.ceil(this.results.length / this.size)); },
     rows() { return this.results.slice((this.page - 1) * this.size, this.page * this.size); },
     eligible() { return this.rows.filter((h) => !h.blocked); },
@@ -286,6 +298,16 @@ export default {
   beforeDestroy() { this.controller?.abort(); },
   methods: {
     identity,
+    accountLabel(h) {
+      if (this.providers.length === 1) return h.account;
+      return `${this.$t(`bcc.shortClouds.${providerOf(h)}`)} · ${h.account}`;
+    },
+    switchSource(provider) {
+      this.provider = provider;
+      this.resetFilters();
+      this.missing = [];
+      if (this.$refs.table) this.$refs.table.scrollTop = 0;
+    },
     clearAll() {
       this.review = '';
       this.$emit('change', []);
@@ -296,7 +318,7 @@ export default {
       const { data } = await axios({
         method: 'post',
         url: `/api/project/${this.projectId}/tasks/targets`,
-        params: describe ? { describe: 1 } : {},
+        params: describe ? { describe: 1 } : { preview_clouds: this.demo ? 1 : undefined },
         data: { template_id: this.templateId },
         signal: this.controller.signal,
         timeout: 32000,
@@ -307,13 +329,17 @@ export default {
       this.mode = 'loading';
       try {
         const data = await this.request(true);
-        this.mode = data.enabled ? 'cloud' : 'native';
         this.demo = !!data.demo;
+        this.providers = this.demo && data.providers?.includes('volcengine')
+          ? ['bcc', 'volcengine'] : ['bcc'];
+        this.$emit('providers', this.providers);
+        this.mode = data.enabled ? 'cloud' : 'native';
       } catch (e) { this.mode = 'error'; }
     },
-    open() {
+    open(provider = selectedProvider(this.targets)) {
+      if (this.disabled || (provider !== 'all' && !this.providers.includes(provider))) return;
       this.draft = [...this.targets];
-      this.resetFilters();
+      this.switchSource(provider);
       this.manual = false;
       this.raw = '';
       this.missing = [];
@@ -328,11 +354,13 @@ export default {
       this.updated = '';
       try {
         const data = await this.request(false);
-        if (!Array.isArray(data.hosts)) throw new Error('Inventory changed');
+        if (!Array.isArray(data.hosts) || !!data.demo !== this.demo
+          || data.hosts.some((h) => !this.providers.includes(providerOf(h)))) {
+          throw new Error('Inventory changed');
+        }
         this.hosts = data.hosts;
         this.total = data.total;
         this.failed = data.failed;
-        this.demo = data.demo;
         this.updated = new Date().toLocaleTimeString();
       } catch (e) {
         if (axios.isCancel(e)) return;
@@ -366,7 +394,7 @@ export default {
       this.missing = [];
     },
     addInput() {
-      const { matched, missing } = matchInput(this.hosts, this.raw);
+      const { matched, missing } = matchInput(this.sourceHosts, this.raw);
       this.missing = missing;
       if (missing.length) return;
       this.add(matched);

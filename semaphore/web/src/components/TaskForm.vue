@@ -211,16 +211,17 @@
       <code>ansible</code>
     </div>
     </div>
-    <CloudTargets v-if="hasPicker" :key="template.id"
+    <CloudTargets v-if="hasPicker" ref="picker" :key="template.id"
+      @providers="providers = $event"
       :project-id="projectId" :template-id="template.id"
       :targets="targets" :disabled="formSaving"
-      @mode="setMode" @demo="demo = $event" @change="setTargets" />
+      @mode="targetMode = $event" @demo="demo = $event" @change="setTargets" />
     </div>
     <footer v-if="cloud" class="run-footer">
       <div class="run-scope" aria-live="polite">
         <v-icon size="19">mdi-layers-triple-outline</v-icon>
         <span v-if="!targets.length">{{ $t('bcc.waiting') }}</span>
-        <span v-else>{{ $t('bcc.scope', scope) }}</span>
+        <span v-else>{{ scopeLabel }}</span>
         <span v-if="demo" class="run-demo">{{ $t('bcc.demoOnly') }}</span>
       </div>
       <div class="run-actions">
@@ -238,7 +239,7 @@
 /* eslint-disable import/no-extraneous-dependencies,import/extensions */
 
 import CloudTargets from '@/components/CloudTargets.vue';
-import { targetScope } from '@/lib/bcc';
+import { targetScope, selectedProvider, providerOf } from '@/lib/bcc';
 import ItemFormBase from '@/components/ItemFormBase';
 import axios from 'axios';
 import ArgsPicker from '@/components/ArgsPicker.vue';
@@ -266,6 +267,7 @@ export default {
   data() {
     return {
       targetMode: 'loading',
+      providers: ['bcc'],
       demo: false,
       buildTasks: null,
       hasCommit: null,
@@ -286,14 +288,24 @@ export default {
 
   computed: {
     hasPicker() {
-      return this.template.app === 'ansible' && this.template.task_params?.allow_override_limit;
+      return this.template?.app === 'ansible' && !!this.template.task_params?.allow_override_limit;
     },
     cloud() { return this.hasPicker && this.targetMode === 'cloud'; },
+    cloudHeader() {
+      return this.cloud && {
+        providers: this.providers, value: selectedProvider(this.targets), disabled: this.formSaving,
+      };
+    },
+    scopeLabel() {
+      return ['hosts', 'accounts', 'regions']
+        .map((k) => this.$tc(`bcc.${k}Count`, this.scope[k], { n: this.scope[k] }))
+        .join(' · ');
+    },
     targets() { return this.item?.params?.bcc_targets || []; },
     scope() { return targetScope(this.targets); },
     canRun() {
-      return this.cloud && !this.demo && this.targets.length > 0
-        && this.targets.length <= 1000 && !this.formSaving;
+      return this.cloud && !this.demo && this.targets.length > 0 && this.targets.length <= 1000
+        && this.targets.every((h) => providerOf(h) === 'bcc') && !this.formSaving;
     },
 
     needInventory() {
@@ -346,6 +358,7 @@ export default {
   },
 
   watch: {
+    cloudHeader(header) { this.$emit('cloud', header); },
     needReset(val) {
       if (val) {
         if (this.item) {
@@ -380,9 +393,8 @@ export default {
 
   methods: {
 
-    setMode(mode) {
-      this.targetMode = mode;
-      this.$emit('cloud', this.cloud);
+    openCloud(provider) {
+      if (this.cloud && !this.formSaving) this.$refs.picker.open(provider);
     },
 
     setTargets(targets) {
@@ -441,7 +453,8 @@ export default {
 
     beforeSave() {
       if (this.hasPicker && this.targetMode !== 'native'
-          && (!this.cloud || this.demo || !this.targets.length || this.targets.length > 1000)) {
+          && (!this.cloud || this.demo || !this.targets.length || this.targets.length > 1000
+            || this.targets.some((h) => providerOf(h) !== 'bcc'))) {
         throw new Error(this.$t('bcc.noRun'));
       }
       this.item.environment = JSON.stringify(this.editedEnvironment);

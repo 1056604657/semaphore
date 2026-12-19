@@ -1,12 +1,29 @@
+// Existing tasks store BCC targets without a provider field.
+export function providerOf(host) {
+  return host.provider || 'bcc';
+}
+
+export function selectedProvider(hosts) {
+  const providers = new Set(hosts.map(providerOf));
+  if (providers.size > 1) return 'all';
+  return providers.size ? providerOf(hosts[0]) : 'bcc';
+}
+
+export function byProvider(hosts, provider) {
+  return provider === 'all' ? hosts : hosts.filter((h) => providerOf(h) === provider);
+}
+
 export function identity(host) {
-  return JSON.stringify([host.account, host.region, host.id, host.hostname, host.ip]);
+  return JSON.stringify([
+    providerOf(host), host.account, host.region, host.id, host.hostname, host.ip,
+  ]);
 }
 
 export function asTarget({
-  account, region, id, hostname, ip,
+  account, region, id, hostname, ip, provider,
 }) {
   return {
-    account, region, id, hostname, ip,
+    account, region, id, hostname, ip, ...(provider ? { provider } : {}),
   };
 }
 
@@ -37,7 +54,7 @@ export function filterHosts(hosts, query, account, region) {
 export function targetScope(targets) {
   return {
     hosts: targets.length,
-    accounts: new Set(targets.map((h) => h.account)).size,
-    regions: new Set(targets.map((h) => h.region)).size,
+    accounts: new Set(targets.map((h) => JSON.stringify([providerOf(h), h.account]))).size,
+    regions: new Set(targets.map((h) => JSON.stringify([providerOf(h), h.region]))).size,
   };
 }

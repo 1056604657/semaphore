@@ -52,7 +52,7 @@ func TestList(t *testing.T) {
 }
 
 func TestPartialAndSelection(t *testing.T) {
-	wanted := Target{"i-123", "one", "bj", "web-01", "10.0.0.1"}
+	wanted := Target{ID: "i-123", Account: "one", Region: "bj", Hostname: "web-01", IP: "10.0.0.1"}
 	result := collect(t.Context(), []Account{{"one", "bj", 3}, {"two", "gz", 4}}, func(ctx context.Context, a Account) ([]Host, error) {
 		if a.KeyID == 4 {
 			return nil, errors.New("private error")
@@ -71,6 +71,16 @@ func TestPartialAndSelection(t *testing.T) {
 	assert.Contains(t, data, "ansible_host: 10.0.0.1")
 	assert.Contains(t, data, "ansible_user: ansible")
 	assert.NotContains(t, data, "private error")
+	wanted.Provider = "volcengine"
+	task.Params["bcc_targets"] = []Target{wanted}
+	_, err = Selection(task, tpl, inv)
+	require.ErrorContains(t, err, "only accepts BCC")
+	wanted.Provider = "bcc"
+	task.Params["bcc_targets"] = []Target{wanted}
+	selected, err = Selection(task, tpl, inv)
+	require.NoError(t, err)
+	_, err = Inventory(selected, result)
+	require.NoError(t, err)
 	selected[0].ID = "replaced"
 	_, err = Inventory(selected, result)
 	require.Error(t, err)
@@ -82,6 +92,23 @@ func TestPartialAndSelection(t *testing.T) {
 	inv.Inventory = `{"demo":true}`
 	_, err = Selection(task, tpl, inv)
 	require.ErrorContains(t, err, "demo")
+}
+
+func TestPreviewClouds(t *testing.T) {
+	live := Result{Total: 1, Hosts: []Host{{Status: "Running"}}}
+	assert.Equal(t, live, live.WithPreviewClouds())
+	original := demo()
+	assert.Len(t, original.Hosts, 220)
+	preview := original.WithPreviewClouds()
+	require.True(t, preview.Demo)
+	require.Len(t, preview.Hosts, 420)
+	assert.Equal(t, 24, preview.Total)
+	for _, h := range preview.Hosts[220:] {
+		assert.Equal(t, "volcengine", h.Provider)
+		assert.Empty(t, h.Blocked)
+	}
+	_, err := Inventory([]Target{preview.Hosts[220].Target}, preview)
+	require.ErrorContains(t, err, "no live")
 }
 
 func TestInvalidAccountsAndHosts(t *testing.T) {

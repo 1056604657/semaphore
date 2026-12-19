@@ -58,6 +58,7 @@ type Target struct {
 	Region   string `json:"region"`
 	Hostname string `json:"hostname"`
 	IP       string `json:"ip"`
+	Provider string `json:"provider,omitempty"` // Empty identifies legacy BCC targets.
 }
 type Host struct {
 	Target
@@ -144,7 +145,7 @@ func list(ctx context.Context, client *http.Client, a Account, secret db.LoginPa
 			return nil, errors.New("BCC list unavailable")
 		}
 		for _, i := range data.Instances {
-			h := Host{Target: Target{i.InstanceId, a.Name, a.Region, i.Hostname, i.InternalIP}, Status: string(i.Status)}
+			h := Host{Target: Target{ID: i.InstanceId, Account: a.Name, Region: a.Region, Hostname: i.Hostname, IP: i.InternalIP}, Status: string(i.Status)}
 			for _, tag := range i.Tags {
 				h.Tags = append(h.Tags, tag.TagKey+"="+tag.TagValue)
 			}
@@ -226,10 +227,34 @@ func demo() Result {
 		for i := 1; i <= 10; i++ {
 			region := []string{"bj", "gz", "su"}[(n-1)%3]
 			role := []string{"web", "api", "worker", "cache", "db"}[(i-1)%5]
-			h := Host{Target: Target{fmt.Sprintf("demo-%d-%d", n, i), fmt.Sprintf("Sandbox %02d", n), region, fmt.Sprintf("%s-%s-%02d-%02d", region, role, n, i), fmt.Sprintf("10.80.%d.%d", n, 10+i)}, Status: "Running", Tags: []string{"role=" + role}}
+			h := Host{Target: Target{ID: fmt.Sprintf("demo-%d-%d", n, i), Account: fmt.Sprintf("Sandbox %02d", n), Region: region, Hostname: fmt.Sprintf("%s-%s-%02d-%02d", region, role, n, i), IP: fmt.Sprintf("10.80.%d.%d", n, 10+i)}, Status: "Running", Tags: []string{"role=" + role}}
 			if i == 7 {
 				h.Status = "Stopped"
 			}
+			r.Hosts = append(r.Hosts, h)
+		}
+	}
+	markUnavailable(r.Hosts)
+	return r
+}
+
+// WithPreviewClouds adds two synthetic ECS accounts only to demo inventories.
+// The regular BCC discovery API and dispatch path never request this extension.
+func (r Result) WithPreviewClouds() Result {
+	if !r.Demo {
+		return r
+	}
+	for n, region := range []string{"cn-beijing", "cn-shanghai"} {
+		r.Total++
+		for i := 1; i <= 100; i++ {
+			h := Host{Target: Target{
+				Provider: "volcengine",
+				ID:       fmt.Sprintf("preview-ecs-%d-%d", n+1, i),
+				Account:  fmt.Sprintf("Lab %02d", n+1),
+				Region:   region,
+				Hostname: fmt.Sprintf("ecs-%02d-%03d", n+1, i),
+				IP:       fmt.Sprintf("10.90.%d.%d", n+1, i+10),
+			}, Status: "Running"}
 			r.Hosts = append(r.Hosts, h)
 		}
 	}

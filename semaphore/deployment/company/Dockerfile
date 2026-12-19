@@ -22,7 +22,7 @@ COPY services/ services/
 COPY util/ util/
 COPY --from=frontend /src/api/public/ ./api/public/
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -tags netgo -ldflags="-s -w -X github.com/semaphoreui/semaphore/util.Ver=2.20.26-ops.4" -o /out/semaphore ./cli
+    CGO_ENABLED=0 go build -tags netgo -ldflags="-s -w -X github.com/semaphoreui/semaphore/util.Ver=2.20.26-ops.5" -o /out/semaphore ./cli
 
 FROM semaphoreui/semaphore:v2.20.26
 COPY --from=backend --chmod=755 /out/semaphore /usr/local/bin/semaphore

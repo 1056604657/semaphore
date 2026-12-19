@@ -4,8 +4,8 @@
     ref="editor"
     :max-width="cloud ? 1080 : 400"
     :content-class="cloud ? 'run-dialog' : ''"
-    :hide-buttons="cloud"
-    :no-body-paddings="cloud"
+    :hide-buttons="!!cloud"
+    :no-body-paddings="!!cloud"
     :save-button-text="$t(TEMPLATE_TYPE_ACTION_TITLES[template?.type || ''])"
     :title="$t('newTask')"
     @save="closeDialog"
@@ -21,9 +21,7 @@
           </div>
           <div class="run-path" :title="template.playbook">{{ template.playbook }}</div>
         </div>
-        <span class="run-provider">
-          <v-icon size="18">mdi-cloud-outline</v-icon> {{ $t('bcc.title') }}
-        </span>
+        <CloudSourceMenu v-bind="cloud" @select="$refs.task.openCloud($event)" />
       </div>
       <template v-else>
       <v-icon small class="mr-4">{{ TEMPLATE_TYPE_ICONS[template?.type || ''] }}</v-icon>
@@ -35,7 +33,7 @@
 
     <template v-slot:form="{ onSave, onError, needSave, needReset }">
       <TaskForm
-        v-if="dialog"
+        v-if="dialog" ref="task"
         :key="template?.id"
         @cloud="cloud = $event"
         @cancel="$refs.editor.close()"
@@ -55,6 +53,7 @@
 <style lang="scss" src="./cloudTask.scss"></style>
 <script>
 import { TEMPLATE_TYPE_ACTION_TITLES, TEMPLATE_TYPE_ICONS } from '@/lib/constants';
+import CloudSourceMenu from './CloudSourceMenu.vue';
 import TaskForm from './TaskForm.vue';
 import EditDialog from './EditDialog.vue';
 
@@ -62,6 +61,7 @@ import EventBus from '../event-bus';
 
 export default {
   components: {
+    CloudSourceMenu,
     TaskForm,
     EditDialog,
   },

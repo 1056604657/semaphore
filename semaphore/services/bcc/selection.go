@@ -39,6 +39,10 @@ func Selection(task db.Task, tpl db.Template, inv db.Inventory) ([]Target, error
 	}
 	names := map[string]bool{}
 	for i, h := range params.Targets {
+		if h.Provider != "" && h.Provider != "bcc" {
+			return nil, errors.New("this inventory only accepts BCC targets")
+		}
+		params.Targets[i].Provider = ""
 		if h.Hostname == "" || names[h.Hostname] || h.Hostname != params.Limit[i] {
 			return nil, errors.New("BCC limit does not match selection")
 		}

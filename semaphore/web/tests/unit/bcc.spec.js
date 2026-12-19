@@ -1,8 +1,10 @@
 import './setup';
 import { expect } from 'chai';
 import {
-  asTarget, filterHosts, identity, matchInput, targetScope,
+  asTarget, filterHosts, identity, matchInput, targetScope, byProvider, selectedProvider,
 } from '@/lib/bcc';
+import en from '@/lang/en';
+import zh from '@/lang/zh_cn';
 import CloudTargets from '@/components/CloudTargets.vue';
 import TaskForm from '@/components/TaskForm.vue';
 import TaskParams from '@/components/TaskParamsAnsibleForm.vue';
@@ -15,6 +17,35 @@ describe('BCC targets', () => {
     hostname: 'web-02', ip: '10.0.0.2', account: 'two', region: 'gz', id: 'b',
   };
   const hosts = [a, b, { hostname: 'down', ip: '10.0.0.3', blocked: 'inactive' }];
+  it('keeps cloud identity across filters, refreshes and task copies', () => {
+    const ecs = { ...a, provider: 'volcengine' };
+    const both = [a, ecs];
+    expect(identity(a)).to.equal(identity({ ...a, provider: 'bcc' }));
+    expect(asTarget(a)).not.to.have.property('provider');
+    expect(asTarget(ecs).provider).to.equal('volcengine');
+    expect(identity(ecs)).not.to.equal(identity(a));
+    expect(selectedProvider([])).to.equal('bcc');
+    expect(selectedProvider([ecs])).to.equal('volcengine');
+    expect(selectedProvider(both)).to.equal('all');
+    expect(byProvider(both, 'all')).to.deep.equal(both);
+    expect(byProvider(both, 'bcc')).to.deep.equal([a]);
+    expect(byProvider(both, 'volcengine')).to.deep.equal([ecs]);
+    expect(CloudTargets.computed.stale.call({ hosts: [a], draft: both })).to.deep.equal([ecs]);
+    expect(targetScope(both)).to.deep.equal({ hosts: 2, accounts: 2, regions: 2 });
+    expect(TaskForm.computed.canRun.call({ cloud: true, targets: both })).to.equal(false);
+  });
+
+  it('ships matching English and Chinese strings and scope placeholders', () => {
+    const keys = (locale) => Object.keys(locale).filter((k) => k.startsWith('bcc.')).sort();
+    expect(keys(en)).to.include('bcc.clouds.volcengine');
+    expect(keys(en)).to.deep.equal(keys(zh));
+    ['hostsCount', 'accountsCount', 'regionsCount', 'sources', 'count', 'matchCount']
+      .forEach((key) => {
+        expect(en[`bcc.${key}`].split('|')).to.have.length(2);
+        expect(zh[`bcc.${key}`]).to.contain('{n}');
+      });
+  });
+
   it('matches aliases once and reports unknown and unavailable hosts', () => {
     const result = matchInput(hosts, 'WEB-01，10.0.0.1\n10.0.0.2 down,*');
     expect(result.matched).to.deep.equal([a, b]);
