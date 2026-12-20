@@ -1,4 +1,13 @@
 export default {
+  'bcc.parallel': 'Concurrent cloud queries',
+  'bcc.parallelHelp': '1–20 account/region pairs per request. Default 10. This does not affect SSH concurrency.',
+  'bcc.progress': '{done} / {total} sources checked',
+  'bcc.found': '1 server found | {n} servers found',
+  'bcc.refreshing': 'Refreshing cached results',
+  'bcc.cached': 'Cached',
+  'bcc.retrying': 'Retrying {source}',
+  'bcc.failure': 'Could not load',
+  'bcc.checking': 'You can select servers while we check the remaining sources.',
   'bcc.settings': 'Run settings',
   'bcc.note': 'Task note',
   'bcc.optional': 'Optional',

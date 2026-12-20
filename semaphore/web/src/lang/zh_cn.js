@@ -1,4 +1,13 @@
 export default {
+  'bcc.parallel': '云查询并发数',
+  'bcc.parallelHelp': '单次查询同时处理 1–20 个账号与地域组合，默认 10。不会改变 SSH 并发数。',
+  'bcc.progress': '已查询 {done} / {total} 个来源',
+  'bcc.found': '已获取 {n} 台服务器',
+  'bcc.refreshing': '正在更新缓存结果',
+  'bcc.cached': '缓存',
+  'bcc.retrying': '正在重试 {source}',
+  'bcc.failure': '查询失败',
+  'bcc.checking': '查询期间可以勾选服务器，等待全部来源核对后确认。',
   'bcc.settings': '执行设置',
   'bcc.note': '任务备注',
   'bcc.optional': '选填',

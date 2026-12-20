@@ -95,7 +95,7 @@
           </div>
           <v-spacer />
           <CloudSourceMenu :value="provider" :providers="providers" @select="switchSource" />
-          <v-btn text color="primary" :loading="busy" @click="refresh"
+          <v-btn text color="primary" :loading="busy" @click="refresh()"
             class="bcc-refresh" :aria-label="$t('bcc.refresh')">
             <v-icon left small>mdi-refresh</v-icon><span>{{ $t('bcc.refresh') }}</span>
           </v-btn>
@@ -103,14 +103,29 @@
             <v-icon>mdi-close</v-icon>
           </v-btn>
         </header>
-        <v-progress-linear :active="busy" indeterminate height="2" />
+        <v-progress-linear :active="busy" :indeterminate="!total || !!retrying"
+          :value="total ? completed * 100 / total : 0" height="3" />
+        <div v-if="busy && !demo" class="bcc-progress" role="status">
+          <span v-if="retrying">{{ $t('bcc.retrying', { source: retrying }) }}</span>
+          <span v-else-if="total">{{ $t('bcc.progress', { done: completed, total }) }}</span>
+          <span v-else>{{ $t('bcc.loading') }}</span>
+          <span v-if="pending">{{ $t('bcc.refreshing') }}</span>
+          <span v-else-if="completed">
+            {{ $tc('bcc.found', hosts.length, { n: hosts.length }) }}
+          </span>
+        </div>
         <div class="bcc-notice"
           v-if="demo || error || failed.length || stale.length || draft.length > 1000">
           <div v-if="draft.length > 1000" role="alert">{{ $t('bcc.maximum') }}</div>
           <div v-if="demo">{{ $t('bcc.previewHelp') }}</div>
           <div v-if="error" role="alert">{{ $t('bcc.failed') }}</div>
-          <div v-if="failed.length" role="alert">
-            {{ $t('bcc.partial') }} {{ failed.join($t('bcc.separator')) }}
+          <div v-for="b in failed" :key="b.index" class="bcc-failure" role="alert">
+            <span>{{ $t('bcc.failure') }} · {{ b.account }}
+              <template v-if="b.region"> / {{ b.region }}</template>
+            </span>
+            <v-btn v-if="revision" small text color="primary" :disabled="busy" @click="refresh(b)">
+              {{ $t('bcc.retry') }}
+            </v-btn>
           </div>
           <div v-if="stale.length" role="alert">{{ $t('bcc.changed') }}
             {{ stale.map(h => h.hostname).join($t('bcc.separator')) }}
@@ -165,8 +180,8 @@
                     <td class="bcc-ip">{{ h.ip || '—' }}</td>
                     <td>{{ accountLabel(h) }}</td>
                     <td>{{ h.region }}</td>
-                    <td><span :class="['bcc-state', { live: !h.blocked }]">
-                      {{ status(h) }}
+                    <td><span :class="['bcc-state', { live: !h.blocked && !h.pending }]">
+                      {{ h.pending ? $t('bcc.cached') : status(h) }}
                     </span></td>
                   </tr>
                 </tbody>
@@ -208,7 +223,7 @@
           </aside>
         </div>
         <footer class="bcc-foot">
-          <span class="text-caption">{{ $t('bcc.hint') }}</span><v-spacer />
+          <span class="text-caption">{{ $t(busy ? 'bcc.checking' : 'bcc.hint') }}</span><v-spacer />
           <v-btn text @click="visible = false">{{ $t('cancel') }}</v-btn>
           <v-btn depressed color="primary" class="ml-2" data-testid="bcc-confirm"
             :disabled="busy || error || !!stale.length || !draft.length || !!raw.trim()
@@ -224,11 +239,13 @@ import axios from 'axios';
 import {
   identity, asTarget, filterHosts, matchInput, byProvider, providerOf, selectedProvider,
 } from '@/lib/bcc';
+import { createPreviewCache, mergeSources, readSources } from '@/lib/bccStream';
 import CloudSourceMenu from './CloudSourceMenu.vue';
 import ServerIllustration from './ServerIllustration.vue';
 
 export default {
   components: { ServerIllustration, CloudSourceMenu },
+  inject: { bccPreview: { default: createPreviewCache } },
   props: {
     targets: Array,
     projectId: [Number, String],
@@ -245,8 +262,10 @@ export default {
       demo: false,
       busy: false,
       error: false,
-      hosts: [],
-      failed: [],
+      batches: [],
+      revision: '',
+      retrying: '',
+      completed: 0,
       total: 0,
       updated: '',
       draft: [],
@@ -261,6 +280,9 @@ export default {
     };
   },
   computed: {
+    hosts() { return mergeSources(this.batches); },
+    failed() { return this.batches.filter((b) => b.failed); },
+    pending() { return this.batches.some((b) => b.pending); },
     sourceHosts() { return byProvider(this.hosts, this.provider); },
     sourceCount() {
       if (this.provider === 'all' || this.providers.length === 1) return this.total;
@@ -290,9 +312,17 @@ export default {
     mode(mode) { this.$emit('mode', mode); },
     demo(demo) { this.$emit('demo', demo); },
     targets(value) { if (!value.length) this.review = ''; },
-    results() { this.page = 1; },
+    query() { this.page = 1; },
+    account() { this.page = 1; },
+    region() { this.page = 1; },
+    pages(n) { if (this.page > n) this.page = n; },
     page() { if (this.$refs.table) this.$refs.table.scrollTop = 0; },
-    visible(value) { if (!value) this.controller?.abort(); },
+    visible(value) {
+      if (!value) {
+        this.controller?.abort();
+        this.batches = [];
+      }
+    },
   },
   created() { this.describe(); },
   beforeDestroy() { this.controller?.abort(); },
@@ -312,13 +342,13 @@ export default {
       this.review = '';
       this.$emit('change', []);
     },
-    async request(describe) {
+    async requestDescription() {
       this.controller?.abort();
       this.controller = new AbortController();
       const { data } = await axios({
         method: 'post',
         url: `/api/project/${this.projectId}/tasks/targets`,
-        params: describe ? { describe: 1 } : { preview_clouds: this.demo ? 1 : undefined },
+        params: { describe: 1 },
         data: { template_id: this.templateId },
         signal: this.controller.signal,
         timeout: 32000,
@@ -328,7 +358,7 @@ export default {
     async describe() {
       this.mode = 'loading';
       try {
-        const data = await this.request(true);
+        const data = await this.requestDescription();
         this.demo = !!data.demo;
         this.providers = this.demo && data.providers?.includes('volcengine')
           ? ['bcc', 'volcengine'] : ['bcc'];
@@ -346,27 +376,77 @@ export default {
       this.visible = true;
       this.refresh();
     },
-    async refresh() {
+    async refresh(retry = null) {
+      this.controller?.abort();
+      const controller = new AbortController();
+      this.controller = controller;
+      const { signal } = controller;
       this.busy = true;
-      this.hosts = [];
-      this.failed = [];
       this.error = false;
       this.updated = '';
+      this.retrying = retry ? `${retry.account} / ${retry.region}` : '';
+      if (!retry) {
+        this.batches = [];
+        this.completed = 0;
+        this.total = 0;
+        this.revision = '';
+      }
+      const timer = setTimeout(() => controller.abort(), 32000);
       try {
-        const data = await this.request(false);
-        if (!Array.isArray(data.hosts) || !!data.demo !== this.demo
-          || data.hosts.some((h) => !this.providers.includes(providerOf(h)))) {
-          throw new Error('Inventory changed');
+        const path = `api/project/${this.projectId}/tasks/targets`;
+        const url = new URL(path, document.baseURI);
+        url.searchParams.set(this.demo ? 'preview_clouds' : 'stream', '1');
+        if (retry) {
+          url.searchParams.set('retry', retry.index);
+          url.searchParams.set('revision', this.revision);
         }
-        this.hosts = data.hosts;
-        this.total = data.total;
-        this.failed = data.failed;
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ template_id: this.templateId }),
+          signal,
+        });
+        if (!response.ok) throw new Error('BCC lookup failed');
+        if (response.headers.get('content-type')?.includes('application/x-ndjson')) {
+          if (this.demo) throw new Error('Inventory changed');
+          const expected = retry && { index: retry.index, revision: this.revision };
+          await readSources(response.body.getReader(), expected, ({ total, revision }) => {
+            if (signal.aborted) return;
+            this.total = total;
+            this.revision = revision;
+            if (!retry) this.batches = this.bccPreview.read(revision);
+          }, (batch) => {
+            if (signal.aborted) return;
+            const i = this.batches.findIndex((b) => b.index === batch.index);
+            if (i < 0) this.batches.push(batch);
+            else this.$set(this.batches, i, batch);
+            if (!retry) this.completed += 1;
+          });
+          if (signal.aborted) return;
+          this.bccPreview.write(this.revision, this.batches);
+        } else {
+          // Demo inventories and older servers return a single JSON document.
+          const data = await response.json();
+          if (signal.aborted) return;
+          if (!Array.isArray(data.hosts) || !!data.demo !== this.demo
+            || data.hosts.some((h) => !this.providers.includes(providerOf(h)))) {
+            throw new Error('Inventory changed');
+          }
+          this.total = data.total;
+          this.batches = [{ hosts: data.hosts }, ...(data.failed || []).map((account, i) => ({
+            account, region: '', failed: true, hosts: [], index: i,
+          }))];
+        }
         this.updated = new Date().toLocaleTimeString();
       } catch (e) {
-        if (axios.isCancel(e)) return;
+        if (controller !== this.controller || !this.visible) return;
+        controller.abort();
+        this.batches = [];
         this.error = true;
+      } finally {
+        clearTimeout(timer);
+        if (controller === this.controller) this.busy = false;
       }
-      this.busy = false;
     },
     resetFilters() { this.query = ''; this.account = null; this.region = null; this.page = 1; },
     status(h) {
@@ -425,6 +505,20 @@ export default {
   .bcc-head { padding: 18px 22px; }
   h2 { font-size: 19px; line-height: 1.35; }
   .text-caption, small { opacity: .74; }
+  .bcc-progress, .bcc-failure {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    overflow-wrap: anywhere;
+  }
+  .bcc-progress {
+    padding: 9px 22px;
+    background: var(--tint);
+    color: var(--blue);
+    font-size: 13px;
+  }
   .bcc-notice {
     background: rgba(230, 155, 40, .13);
     border-left: 3px solid #e1a03e;

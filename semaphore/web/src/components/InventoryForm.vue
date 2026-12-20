@@ -95,6 +95,10 @@
         {{ $t(cloud.demo ? 'bcc.previewHelp' : 'bcc.configHelp') }}
       </v-alert>
       <template v-if="!cloud.demo">
+        <v-text-field dense outlined type="number" min="1" max="20" step="1"
+          :label="$t('bcc.parallel')" :hint="$t('bcc.parallelHelp')" persistent-hint
+          v-model.number="cloud.concurrency"
+          :rules="[v => (Number.isInteger(v) && v >= 1 && v <= 20) || $t('bcc.parallelHelp')]" />
         <div v-for="(row, index) in cloud.accounts" :key="index" class="d-flex align-start">
           <v-autocomplete outlined dense :label="$t('bcc.credential')" :items="cloudKeys"
             item-text="name" item-value="id" v-model="row.key_id" style="width: 42%"
@@ -251,7 +255,7 @@ export default {
         id: 'file',
         name: 'File',
       }],
-      cloud: { demo: false, accounts: [{ region: 'bj' }] },
+      cloud: { demo: false, concurrency: 10, accounts: [{ region: 'bj' }] },
       keys: null,
       repositories: null,
       runnerTags: null,
@@ -309,7 +313,11 @@ export default {
 
     afterLoadData() {
       const cfg = this.item.type === 'bcc' ? JSON.parse(this.item.inventory) : {};
-      this.cloud = { demo: !!cfg.demo, accounts: cfg.accounts?.length ? cfg.accounts : [{ region: 'bj' }] };
+      this.cloud = {
+        demo: !!cfg.demo,
+        concurrency: cfg.concurrency || 10,
+        accounts: cfg.accounts?.length ? cfg.accounts : [{ region: 'bj' }],
+      };
     },
 
     fillAccount(row) {

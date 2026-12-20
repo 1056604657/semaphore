@@ -53,7 +53,7 @@ func TestList(t *testing.T) {
 
 func TestPartialAndSelection(t *testing.T) {
 	wanted := Target{ID: "i-123", Account: "one", Region: "bj", Hostname: "web-01", IP: "10.0.0.1"}
-	result := collect(t.Context(), []Account{{"one", "bj", 3}, {"two", "gz", 4}}, func(ctx context.Context, a Account) ([]Host, error) {
+	result := collect(t.Context(), Config{Concurrency: 10, Accounts: []Account{{"one", "bj", 3}, {"two", "gz", 4}}}, func(ctx context.Context, a Account) ([]Host, error) {
 		if a.KeyID == 4 {
 			return nil, errors.New("private error")
 		}

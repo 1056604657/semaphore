@@ -48,6 +48,9 @@ func Selection(task db.Task, tpl db.Template, inv db.Inventory) ([]Target, error
 		}
 		names[h.Hostname] = true
 	}
+	if _, err := selectedSources(cfg, params.Targets); err != nil {
+		return nil, err
+	}
 	return params.Targets, nil
 }
 

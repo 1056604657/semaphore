@@ -26,17 +26,21 @@ type Account struct {
 	KeyID  int    `json:"key_id"`
 }
 type Config struct {
-	Demo     bool      `json:"demo"`
-	Accounts []Account `json:"accounts"`
+	Demo        bool      `json:"demo"`
+	Accounts    []Account `json:"accounts"`
+	Concurrency int       `json:"concurrency,omitempty"`
 }
 
 func Parse(raw string) (Config, error) {
-	var cfg Config
+	cfg := Config{Concurrency: 10}
 	invalid := errors.New("invalid BCC accounts: choose demo or 1–100 distinct account/region pairs with project credentials")
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&cfg) != nil || decoder.Decode(new(any)) != io.EOF || len(cfg.Accounts) > 100 || cfg.Demo != (len(cfg.Accounts) == 0) {
 		return Config{}, invalid
+	}
+	if cfg.Concurrency < 1 || cfg.Concurrency > 20 {
+		return Config{}, errors.New("BCC concurrency must be between 1 and 20")
 	}
 	region := regexp.MustCompile("^[a-z][a-z0-9-]{0,19}$")
 	names := map[string]bool{}
@@ -86,6 +90,19 @@ func Credential(store KeyStore, project, id int) (db.AccessKey, error) {
 	return key, nil
 }
 
+type fetcher func(context.Context, Account) ([]Host, error)
+
+func liveFetcher(projectID int, store KeyStore, decrypt Decryptor) fetcher {
+	client := &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return func(ctx context.Context, a Account) ([]Host, error) {
+		key, err := Credential(store, projectID, a.KeyID)
+		if err != nil || decrypt.DeserializeSecret(&key) != nil {
+			return nil, errors.New("credential unavailable")
+		}
+		return list(ctx, client, a, key.LoginPassword)
+	}
+}
+
 func Discover(ctx context.Context, inv db.Inventory, store KeyStore, decrypt Decryptor) (Result, error) {
 	cfg, err := Parse(inv.Inventory)
 	if err != nil {
@@ -94,14 +111,53 @@ func Discover(ctx context.Context, inv db.Inventory, store KeyStore, decrypt Dec
 	if cfg.Demo {
 		return demo(), nil
 	}
-	client := &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return collect(ctx, cfg.Accounts, func(ctx context.Context, a Account) ([]Host, error) {
-		key, err := Credential(store, inv.ProjectID, a.KeyID)
-		if err != nil || decrypt.DeserializeSecret(&key) != nil {
-			return nil, errors.New("credential unavailable")
+	return collect(ctx, cfg, liveFetcher(inv.ProjectID, store, decrypt)), nil
+}
+
+// DiscoverSelected is the dispatch path. Never fall back to all sources or accept
+// credentials, endpoints or unconfigured account/region pairs from task parameters.
+func DiscoverSelected(ctx context.Context, inv db.Inventory, targets []Target, store KeyStore, decrypt Decryptor) (Result, error) {
+	cfg, err := Parse(inv.Inventory)
+	if err != nil {
+		return Result{}, err
+	}
+	sources, err := selectedSources(cfg, targets)
+	if err != nil {
+		return Result{}, err
+	}
+	cfg.Accounts = sources
+	result := collect(ctx, cfg, liveFetcher(inv.ProjectID, store, decrypt))
+	if len(result.Failed) > 0 {
+		return Result{}, errors.New("could not verify selected BCC accounts")
+	}
+	return result, nil
+}
+
+func selectedSources(cfg Config, targets []Target) ([]Account, error) {
+	type source struct{ name, region string }
+	wanted := make(map[source]bool)
+	invalid := errors.New("select targets from configured BCC accounts and regions")
+	if cfg.Demo || len(targets) == 0 {
+		return nil, invalid
+	}
+	for _, t := range targets {
+		if t.Provider != "" && t.Provider != "bcc" {
+			return nil, invalid
 		}
-		return list(ctx, client, a, key.LoginPassword)
-	}), nil
+		wanted[source{t.Account, t.Region}] = true
+	}
+	var sources []Account
+	for _, a := range cfg.Accounts {
+		k := source{a.Name, a.Region}
+		if wanted[k] {
+			sources = append(sources, a)
+			delete(wanted, k)
+		}
+	}
+	if len(wanted) > 0 {
+		return nil, invalid
+	}
+	return sources, nil
 }
 
 // Use the SDK signer and response model with cancellable HTTPS requests.
@@ -163,38 +219,85 @@ func list(ctx context.Context, client *http.Client, a Account, secret db.LoginPa
 	return nil, errors.New("incomplete BCC pagination")
 }
 
-func collect(ctx context.Context, accounts []Account, fetch func(context.Context, Account) ([]Host, error)) Result {
-	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
-	defer cancel()
-	type batch struct {
-		hosts []Host
-		err   error
+// SourceResult is emitted only once a source has loaded all of its pages.
+// A failed request never publishes its partial hosts or provider error.
+type SourceResult struct {
+	Index   int    `json:"index"`
+	Account string `json:"account"`
+	Region  string `json:"region"`
+	Hosts   []Host `json:"hosts"`
+	Failed  bool   `json:"failed"`
+}
+
+// Stream runs a live query or retries exactly one validated source.
+func Stream(ctx context.Context, cfg Config, projectID int, store KeyStore, decrypt Decryptor, retry *int, emit func(SourceResult) error) error {
+	if cfg.Demo || (retry != nil && (*retry < 0 || *retry >= len(cfg.Accounts))) {
+		return errors.New("invalid live BCC source")
 	}
-	batches := make([]batch, len(accounts))
+	return query(ctx, cfg, liveFetcher(projectID, store, decrypt), retry, func(b SourceResult) error {
+		markUnavailable(b.Hosts)
+		return emit(b)
+	})
+}
+
+// Only the caller goroutine writes to the response. Cancellation also stops
+// requests that are queued for a slot, including when the client disconnects.
+func query(parent context.Context, cfg Config, fetch fetcher, retry *int, emit func(SourceResult) error) error {
+	ctx, cancel := context.WithTimeout(parent, 25*time.Second)
+	defer cancel()
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, 5)
-	for i, a := range accounts {
+	slots := make(chan struct{}, cfg.Concurrency)
+	ready := make(chan SourceResult, len(cfg.Accounts))
+	for i, a := range cfg.Accounts {
+		if retry != nil && i != *retry {
+			continue
+		}
 		wg.Go(func() {
+			b := SourceResult{Index: i, Account: a.Name, Region: a.Region, Failed: true}
+			defer func() { ready <- b }()
 			select {
 			case slots <- struct{}{}:
 				defer func() { <-slots }()
 			case <-ctx.Done():
-				batches[i].err = ctx.Err()
+				return
+			}
+			if ctx.Err() != nil {
 				return
 			}
 			timeout, stop := context.WithTimeout(ctx, 8*time.Second)
 			defer stop()
-			batches[i].hosts, batches[i].err = fetch(timeout, a)
+			if hosts, err := fetch(timeout, a); err == nil && timeout.Err() == nil {
+				b.Hosts = hosts
+				b.Failed = false
+			}
 		})
 	}
-	wg.Wait()
-	result := Result{Hosts: []Host{}, Failed: []string{}, Total: len(accounts)}
+	go func() { wg.Wait(); close(ready) }()
+	for b := range ready {
+		if err := parent.Err(); err != nil {
+			return err
+		}
+		if err := emit(b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func collect(ctx context.Context, cfg Config, fetch fetcher) Result {
+	batches := make([]SourceResult, len(cfg.Accounts))
+	_ = query(ctx, cfg, fetch, nil, func(b SourceResult) error {
+		batches[b.Index] = b
+		return nil
+	})
+	result := Result{Hosts: []Host{}, Failed: []string{}, Total: len(cfg.Accounts)}
 	for i, b := range batches {
-		if b.err != nil {
-			result.Failed = append(result.Failed, accounts[i].Name+" / "+accounts[i].Region)
+		a := cfg.Accounts[i]
+		if b.Failed || b.Account == "" {
+			result.Failed = append(result.Failed, a.Name+" / "+a.Region)
 			continue
 		}
-		result.Hosts = append(result.Hosts, b.hosts...)
+		result.Hosts = append(result.Hosts, b.Hosts...)
 	}
 	markUnavailable(result.Hosts)
 	return result

@@ -53,6 +53,7 @@
 <style lang="scss" src="./cloudTask.scss"></style>
 <script>
 import { TEMPLATE_TYPE_ACTION_TITLES, TEMPLATE_TYPE_ICONS } from '@/lib/constants';
+import { createPreviewCache } from '@/lib/bccStream';
 import CloudSourceMenu from './CloudSourceMenu.vue';
 import TaskForm from './TaskForm.vue';
 import EditDialog from './EditDialog.vue';
@@ -65,6 +66,7 @@ export default {
     TaskForm,
     EditDialog,
   },
+  provide() { return { bccPreview: createPreviewCache() }; },
   props: {
     value: Boolean,
     projectId: Number,

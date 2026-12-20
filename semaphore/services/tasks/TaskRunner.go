@@ -532,7 +532,7 @@ func (t *TaskRunner) prepareCloudInventory() error {
 	if err != nil {
 		return err
 	}
-	result, err := bcc.Discover(context.Background(), inv, t.pool.store, t.pool.encryptionService)
+	result, err := bcc.DiscoverSelected(context.Background(), inv, targets, t.pool.store, t.pool.encryptionService)
 	if err != nil {
 		return err
 	}

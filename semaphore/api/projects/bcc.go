@@ -1,7 +1,11 @@
 package projects
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/semaphoreui/semaphore/api/helpers"
 	"github.com/semaphoreui/semaphore/db"
@@ -69,6 +73,14 @@ func (c *TaskController) CloudTargets(decrypt bcc.Decryptor) http.HandlerFunc {
 			helpers.WriteJSON(w, http.StatusOK, map[string]any{"enabled": true, "demo": cfg.Demo, "providers": providers})
 			return
 		}
+		if !cfg.Demo && r.URL.Query().Get("stream") == "1" {
+			user := helpers.UserFromContext(r)
+			revision := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%d/%d/%s", user.ID, project.ID, tpl.ID, inv.ID, inv.Inventory))))
+			streamTargets(w, r, cfg, revision, func(retry *int, emit func(bcc.SourceResult) error) error {
+				return bcc.Stream(r.Context(), cfg, project.ID, c.store, decrypt, retry, emit)
+			})
+			return
+		}
 		hosts, err := bcc.Discover(r.Context(), inv, c.store, decrypt)
 		if err != nil {
 			helpers.WriteErrorStatus(w, err.Error(), http.StatusBadRequest)
@@ -97,4 +109,38 @@ func (c *TaskController) checkCloudTask(tpl db.Template, task db.Task) error {
 		return common_errors.NewValidationError("BCC inventory changed, reload the template")
 	}
 	return nil
+}
+
+// Keep the original JSON response for existing clients. Browser retries are
+// bound to the authorized inventory snapshot so edited rows cannot change scope.
+func streamTargets(w http.ResponseWriter, r *http.Request, cfg bcc.Config, revision string, run func(*int, func(bcc.SourceResult) error) error) {
+	q := r.URL.Query()
+	var retry *int
+	if q.Has("retry") {
+		index, err := strconv.Atoi(q.Get("retry"))
+		if err != nil || index < 0 || index >= len(cfg.Accounts) || q.Get("revision") != revision {
+			helpers.WriteErrorStatus(w, "reload BCC inventory", http.StatusConflict)
+			return
+		}
+		retry = &index
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("X-Accel-Buffering", "no")
+	encoder := json.NewEncoder(w)
+	send := func(v any) error {
+		if err := encoder.Encode(v); err != nil {
+			return err
+		}
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		return nil
+	}
+	if send(map[string]any{"total": len(cfg.Accounts), "revision": revision}) != nil {
+		return
+	}
+	if err := run(retry, func(b bcc.SourceResult) error { return send(b) }); err != nil {
+		return
+	}
+	_ = send(map[string]bool{"done": true})
 }
