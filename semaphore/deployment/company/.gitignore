@@ -1,3 +1,8 @@
 .env
 known_hosts
 *.dump
+semaphore.env
+secrets/
+pg-ca.crt
+*.tar
+*.tar.gz

@@ -7,7 +7,7 @@
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
 bash tests/smoke.sh
 ```
 

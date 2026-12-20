@@ -1,0 +1,23 @@
+# Only inputs used by company builds. In particular never send .env, SSH
+# trust files, backups, local package caches, or transfer archives to BuildKit.
+**
+!web/
+!api-docs.yml
+!go.mod
+!go.sum
+!api/
+!cli/
+!db/
+!db_lib/
+!pkg/
+!pro/
+!pro_interfaces/
+!services/
+!util/
+!deployment/company/VERSION
+web/node_modules/
+web/.env*
+web/.npmrc
+api/public/
+**/*.tar
+**/*.tar.gz

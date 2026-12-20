@@ -16,11 +16,18 @@ services:
       retries: 20
 
   semaphore:
-    image: ${SEMAPHORE_IMAGE:-semaphore-ops:2.20.26-ops.12}
+    image: ${SEMAPHORE_IMAGE:-semaphore-ops:2.20.26-ops.13}
     pull_policy: never
     build:
       context: ../..
       dockerfile: deployment/company/Dockerfile
+      args:
+        GOPROXY: ${GOPROXY:-https://goproxy.cn}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
+        PIP_INDEX_URL: ${OPS_PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+        NODE_IMAGE: ${NODE_IMAGE:-node:24-alpine}
+        GO_IMAGE: ${GO_IMAGE:-golang:1.26.4-alpine}
+        RUNTIME_IMAGE: ${RUNTIME_IMAGE:-semaphoreui/semaphore:v2.20.26}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -44,6 +51,7 @@ services:
       SEMAPHORE_SCRIPT_GRANTS: ${SEMAPHORE_SCRIPT_GRANTS:-[]}
       SEMAPHORE_AUDIT_ENABLED: "true"
       SEMAPHORE_AUDIT_INSTANCE_ID: ${SEMAPHORE_AUDIT_INSTANCE_ID:-ops-main}
+      PIP_NO_INDEX: ${PIP_NO_INDEX:-0}
       ANSIBLE_HOST_KEY_CHECKING: "True"
     volumes:
       - semaphore_config:/etc/semaphore
