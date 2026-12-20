@@ -59,7 +59,11 @@
 
       <template v-slot:item.actions="{ item }">
         <v-btn-toggle dense :value-comparator="() => false">
-          <v-btn @click="createTask(item)">
+          <v-btn v-if="item.params && item.params.script_sha256" :title="$t('batch.results')"
+            :to="{ path: '/project/' + item.project_id + '/scripts', query: { run: item.id } }">
+            <v-icon>mdi-console-line</v-icon>
+          </v-btn>
+          <v-btn v-else @click="createTask(item)">
             <v-icon>mdi-replay</v-icon>
           </v-btn>
         </v-btn-toggle>

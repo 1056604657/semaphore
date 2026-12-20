@@ -16,6 +16,7 @@ import (
 	"github.com/semaphoreui/semaphore/pro/pkg/stage_parsers"
 	"github.com/semaphoreui/semaphore/pro_interfaces"
 	"github.com/semaphoreui/semaphore/services/audit"
+	"github.com/semaphoreui/semaphore/services/batch"
 	"github.com/semaphoreui/semaphore/services/server"
 
 	"github.com/semaphoreui/semaphore/db"
@@ -1128,6 +1129,9 @@ func (p *TaskPool) taskSecretSweepLoop() {
 	defer ticker.Stop()
 
 	for {
+		if err := p.store.DeleteExpiredScripts(time.Now().UnixMilli()); err != nil {
+			log.Error("failed to expire batch script records")
+		}
 		if err := p.store.DeleteExpiredTaskAccessKeys(); err != nil {
 			log.WithError(err).Error("failed to delete expired task survey secrets")
 		}
@@ -1249,6 +1253,20 @@ func (p *TaskPool) AddTaskFrom(
 	username string,
 	projectID int,
 	needAlias bool,
+) (db.Task, error) {
+	if _, reserved := taskObj.Params[batch.Marker]; reserved {
+		return db.Task{}, errors.New("use the batch script endpoint")
+	}
+	return p.addTask(ctx, trigger, taskObj, userID, username, projectID, needAlias, nil)
+}
+
+func (p *TaskPool) AddScript(ctx context.Context, task db.Task, user db.User, req batch.Request) (db.Task, error) {
+	return p.addTask(ctx, audit.TriggerAPI, task, &user.ID, user.Username, task.ProjectID, false, &req)
+}
+
+func (p *TaskPool) addTask(
+	ctx context.Context, trigger string, taskObj db.Task, userID *int,
+	username string, projectID int, needAlias bool, script *batch.Request,
 ) (newTask db.Task, err error) {
 	taskObj.Created = tz.Now()
 	taskObj.Status = task_logger.TaskWaitingStatus
@@ -1330,6 +1348,19 @@ func (p *TaskPool) AddTaskFrom(
 		}
 	}
 
+	if script != nil {
+		if util.Config.IsUseRemoteRunner() || taskRunner.Template.RunnerTag != nil || taskRunner.Inventory.RunnerTag != nil {
+			err = errors.New("batch scripts require local execution")
+		} else {
+			err = batch.Save(p.store, newTask, 0, script)
+		}
+		if err != nil {
+			taskRunner.Log("Cannot prepare protected script execution")
+			taskRunner.SetStatus(task_logger.TaskFailStatus)
+			taskRunner.recordComplete(audit.SystemActor(audit.ComponentTaskRunner))
+			return
+		}
+	}
 	var job Job
 
 	if util.Config.IsUseRemoteRunner() ||

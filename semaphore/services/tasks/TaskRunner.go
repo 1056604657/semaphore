@@ -14,6 +14,7 @@ import (
 	"github.com/semaphoreui/semaphore/pkg/tz"
 	"github.com/semaphoreui/semaphore/pro_interfaces"
 	"github.com/semaphoreui/semaphore/services/audit"
+	"github.com/semaphoreui/semaphore/services/batch"
 	"github.com/semaphoreui/semaphore/services/bcc"
 	"github.com/semaphoreui/semaphore/services/server"
 	"github.com/semaphoreui/semaphore/services/tasks/hooks"
@@ -252,6 +253,10 @@ func (t *TaskRunner) run() {
 		}
 	}
 
+	if _, script := t.Task.Params[batch.Marker]; script {
+		t.runScript(username)
+		return
+	}
 	if t.Template.Type != db.TemplateTask {
 		incomingVersion = t.Task.GetIncomingVersion(t.pool.store)
 
@@ -679,6 +684,10 @@ func (t *TaskRunner) populateDetails() error {
 		}
 	}
 
+	// The built-in script play uses no repository, environment or template credentials.
+	if _, script := t.Task.Params[batch.Marker]; script {
+		return nil
+	}
 	// get repository
 	t.Repository, err = t.pool.store.GetRepository(t.Template.ProjectID, t.Template.RepositoryID)
 

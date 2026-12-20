@@ -29,6 +29,11 @@
             <span class="demo" v-if="snapshot.demo">{{ label('demo') }}</span>
           </div>
           <div class="sync">
+            <v-btn v-if="canScript" outlined color="primary" :disabled="!picked.length"
+              @click="runSelection" data-testid="asset-script">
+              <v-icon left small>mdi-console-line</v-icon>
+              {{ $t('batch.title') }} · {{ picked.length }}
+            </v-btn>
             <span v-if="snapshot.synced">
               {{ label('last') }} · {{ date(snapshot.synced) }}
             </span>
@@ -64,11 +69,19 @@
           <div class="scroll" v-if="filtered.length">
             <table>
               <thead><tr>
+                <th v-if="canScript">
+                  <input type="checkbox" :aria-label="$t('batch.page')" :checked="pagePicked"
+                    :disabled="!eligible.length" @change="togglePage" />
+                </th>
                 <th v-for="key in columns" :key="key">{{ label(key) }}</th>
                 <th>SSH</th><th>{{ label('inspectedAt') }}</th><th></th>
               </tr></thead>
               <tbody>
                 <tr v-for="h in visible" :key="h.key" @click="open(h)">
+                  <td v-if="canScript" @click.stop>
+                    <input type="checkbox" :aria-label="h.hostname" :value="h.key"
+                      v-model="picked" :disabled="!eligible.includes(h)" />
+                  </td>
                   <td>
                     <button class="hostname" @click.stop="open(h)">{{ h.hostname || h.id }}</button>
                     <small class="ip">{{ h.ip || '—' }}</small>
@@ -202,6 +215,8 @@ export default {
   data() {
     return {
       inventory: null,
+      scriptInventory: null,
+      picked: [],
       inventories: [],
       loading: false,
       syncing: false,
@@ -224,6 +239,11 @@ export default {
     };
   },
   computed: {
+    canScript() { return !!this.inventory && this.scriptInventory === this.inventory; },
+    eligible() { return this.visible.filter((h) => this.state(h) === 'running' && h.ip); },
+    pagePicked() {
+      return !!this.eligible.length && this.eligible.every((h) => this.picked.includes(h.key));
+    },
     manager() {
       return this.can(USER_PERMISSIONS.manageProjectResources);
     },
@@ -299,6 +319,7 @@ export default {
     },
   },
   watch: {
+    snapshot() { this.picked = []; },
     projectId: { immediate: true, handler: 'init' },
     async tab(value) {
       const host = this.selected;
@@ -361,7 +382,26 @@ export default {
       this.filters = {};
       this.filter = 'all';
     },
+    togglePage() {
+      const keys = this.eligible.map((h) => h.key);
+      this.picked = this.pagePicked ? this.picked.filter((k) => !keys.includes(k))
+        : [...new Set([...this.picked, ...keys])];
+    },
+    runSelection() {
+      const targets = this.rows.filter((h) => this.picked.includes(h.key))
+        .map(({
+          id, account, region, hostname, ip,
+        }) => ({
+          id, account, region, hostname, ip,
+        }));
+      this.$router.push({ name: 'batch-scripts', params: { projectId: this.projectId, targets } });
+    },
     async init() {
+      this.scriptInventory = null;
+      const project = this.projectId;
+      axios.get(`/api/project/${project}/scripts`).then(({ data }) => {
+        if (this.projectId === project && data.enabled) this.scriptInventory = data.inventory_id;
+      }).catch(() => {});
       const id = this.request + 1;
       this.request = id;
       this.loading = true;

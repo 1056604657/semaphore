@@ -1,5 +1,5 @@
 // Shared visual language for the two nested BCC dialogs only.
-.v-dialog.run-dialog, .v-dialog.bcc-modal {
+.v-dialog.run-dialog, .v-dialog.bcc-modal, .batch-work {
   border-radius: 16px;
   box-shadow: 0 26px 88px rgba(8, 23, 52, .24), 0 4px 14px rgba(8, 23, 52, .09);
   --ink: #14233e;
@@ -65,7 +65,7 @@
   }
 }
 
-.v-dialog.run-dialog {
+.v-dialog.run-dialog, .batch-work {
   > .v-card {
     display: flex;
     flex-direction: column;

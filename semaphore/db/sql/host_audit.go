@@ -27,7 +27,7 @@ func (d *SqlDb) SaveHostAudit(project int, rows []db.HostAudit) error {
 		if err != nil {
 			return err
 		}
-		search := strings.ToLower(strings.Join([]string{h.Host, h.IP, h.Instance, h.Account, h.Region, h.Actor, h.Playbook, h.Commit}, " "))
+		search := strings.ToLower(strings.Join([]string{h.Host, h.IP, h.Instance, h.Account, h.Region, h.Actor, h.Playbook, h.Commit, h.Script}, " "))
 		_, err = d.execTx(tx, query, project, h.TaskID, h.Index, h.Started, h.Outcome, h.Instance, search, string(summary), string(steps))
 		if err != nil {
 			return err

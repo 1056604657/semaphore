@@ -1259,6 +1259,13 @@ export default {
             testId: 'sidebar-assets',
           },
           {
+            key: 'scripts',
+            icon: 'mdi-console-line',
+            title: this.$t('batch.title'),
+            to: `${base}/scripts`,
+            testId: 'sidebar-scripts',
+          },
+          {
             key: 'rocky',
             icon: 'mdi-shield-search',
             title: this.$t('rocky.title'),

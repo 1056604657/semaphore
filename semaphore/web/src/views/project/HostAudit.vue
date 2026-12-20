@@ -54,8 +54,10 @@
                 <td>{{ stamp(h.started) }}<small>#{{ h.task_id }}</small></td>
                 <td>{{ actor(h) }}</td>
                 <td>{{ h.account || '—' }}<small>{{ h.region }}</small></td>
-                <td :title="h.playbook">{{ h.playbook.split('/').pop() }}
-                  <small v-if="h.commit">{{ h.commit.slice(0, 9) }}</small>
+                <td :title="h.playbook">
+                  {{ h.script ? h.playbook : h.playbook.split('/').pop() }}
+                  <small v-if="h.commit || h.script">
+                    {{ (h.commit || h.script).slice(0, 9) }}</small>
                 </td>
                 <td>{{ h.count }}</td>
                 <td><v-icon small>mdi-chevron-right</v-icon></td>
@@ -162,8 +164,12 @@ export default {
         [this.tr('finish')]: this.stamp(h.finished),
         [this.$t('assets.id')]: h.instance,
         [this.tr('route')]: [h.account, h.region].filter(Boolean).join(' / '),
-        Playbook: h.playbook,
-        'Git SHA': h.commit,
+        ...(h.script ? {
+          Bash: h.playbook,
+          'SHA-256': h.script,
+          [this.$t('batch.code')]: h.exit_code == null ? '—' : String(h.exit_code),
+          SSH: 'ansible',
+        } : { Playbook: h.playbook, 'Git SHA': h.commit }),
       };
     },
   },

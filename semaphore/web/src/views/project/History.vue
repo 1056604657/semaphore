@@ -36,7 +36,11 @@
 
           <v-icon small class="ml-1 mr-1">mdi-arrow-left</v-icon>
 
-          <router-link :to="'/project/' + item.project_id + '/templates/' + item.template_id"
+          <router-link v-if="item.params && item.params.script_sha256"
+            :to="{ path: '/project/' + item.project_id + '/scripts', query: { run: item.id } }">
+            {{ $t('batch.title') }}
+          </router-link>
+          <router-link v-else :to="'/project/' + item.project_id + '/templates/' + item.template_id"
           >{{ item.tpl_alias }}
           </router-link>
         </div>

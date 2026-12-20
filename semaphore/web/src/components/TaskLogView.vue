@@ -41,8 +41,8 @@
     </div>
 
     <v-tabs class="task-log-view__tabs" right v-model="tab">
-      <v-tab>Log</v-tab>
-      <v-tab>Details</v-tab>
+      <v-tab>{{ $t('batch.log') }}</v-tab>
+      <v-tab>{{ $t('batch.details') }}</v-tab>
       <v-tab
         v-if="isPro"
         :disabled="!isTaskStopped"
@@ -51,17 +51,63 @@
       </v-tab>
     </v-tabs>
 
-    <div v-if="tab === 0">
+    <div v-if="tab === 0" :class="{ 'log-filtered': isTaskStopped || script }">
+      <div class="log-tools" v-if="isTaskStopped || script">
+        <v-btn v-if="script" color="primary" small depressed target="_blank"
+          :to="{ path: '/project/' + projectId + '/scripts', query: { run: itemId } }">
+          {{ $t('batch.results') }}
+        </v-btn>
+        <template v-else>
+          <v-btn small text color="primary" v-if="hosts.length" @click="summary = true">
+            <v-icon small left>mdi-server-network</v-icon>
+            {{ $t('batch.hosts') }} · {{ hosts.length }}
+          </v-btn>
+          <input type="search" v-model="search" :placeholder="$t('batch.find')"
+            :aria-label="$t('batch.find')" />
+          <v-btn small depressed :color="issues ? 'error' : undefined" :aria-pressed="issues"
+            @click="issues = !issues">{{ $t('batch.issues') }}</v-btn>
+          <v-btn icon small v-if="compact.length < output.length" :disabled="!!search || issues"
+            :aria-pressed="verbose" :title="$t('batch.setup')" :aria-label="$t('batch.setup')"
+            :color="verbose ? 'primary' : undefined" @click="verbose = !verbose">
+            <v-icon small>mdi-format-list-bulleted</v-icon>
+          </v-btn>
+          <small>{{ visible.length }}/{{ output.length }}</small>
+        </template>
+      </div>
+      <v-dialog v-model="summary" max-width="790" scrollable>
+        <v-card>
+          <v-card-title>{{ $t('batch.hosts') }} · {{ hosts.length }}<v-spacer />
+            <v-btn icon @click="summary = false" :aria-label="$t('cancel')">
+              <v-icon>mdi-close</v-icon>
+            </v-btn>
+          </v-card-title>
+          <v-card-text>
+            <v-simple-table dense>
+              <thead><tr>
+                <th>{{ $t('bcc.hostname') }}</th>
+                <th v-for="key in ['ok', 'changedHosts', 'failed', 'unreachable']" :key="key">
+                  {{ $t('batch.' + key) }}</th>
+              </tr></thead>
+              <tbody><tr v-for="h in hosts" :key="h.name" :class="{ 'error--text': h.issue }">
+                <td><v-btn small text color="primary" @click="focusHost(h.name)">{{ h.name }}
+                </v-btn></td>
+                <td>{{ h.ok }}</td><td>{{ h.changed }}</td>
+                <td>{{ h.failed }}</td><td>{{ h.unreachable }}</td>
+              </tr></tbody>
+            </v-simple-table>
+          </v-card-text>
+        </v-card>
+      </v-dialog>
       <VirtualList
         class="task-log-records"
         :data-key="'id'"
-        :data-sources="output"
+        :data-sources="visible"
         :data-component="itemComponent"
         :estimate-size="22"
         :keeps="100"
         ref="records"
       >
-        <div class="task-log-records__record" v-for="record in output" :key="record.id">
+        <div class="task-log-records__record" v-for="record in visible" :key="record.id">
           <div class="task-log-records__time">
             {{ record.time | formatTime }}
           </div>
@@ -218,6 +264,27 @@ $task-log-status-tab-height:
   }
 }
 
+.log-tools {
+  display: flex; height: 48px; padding: 6px 12px; gap: 8px; align-items: center;
+  input {
+    min-width: 40px; flex: 1; padding: 5px 10px; border-radius: 6px;
+    color: inherit; border: 1px solid #8494ab70; font-size: 14px;
+  }
+  .v-btn { text-transform: none; letter-spacing: 0; }
+  @media (max-width: 500px) {
+    small, .v-btn:not(.v-btn--icon) .v-icon { display: none; }
+    .v-btn { padding: 0 6px !important; min-width: 0 !important; }
+  }
+}
+.log-filtered .task-log-records {
+  max-height: calc(90dvh - 174px);
+  background: #111d2e;
+  line-height: 1.65;
+  .task-log-records__time { color: #8ea3be; min-width: 82px; width: 82px; font-size: 12px; }
+  .task-log-records__output { min-width: 0; overflow-wrap: anywhere; }
+}
+.v-dialog--fullscreen .log-filtered .task-log-records { max-height: calc(100dvh - 174px); }
+
 .task-log-records__record {
   display: flex;
   flex-direction: row;
@@ -239,6 +306,7 @@ $task-log-status-tab-height:
 </style>
 <script>
 import axios from 'axios';
+import { recap, logMatches, withoutSetupNoise } from '@/lib/runLog';
 import TaskStatus from '@/components/TaskStatus.vue';
 import socket from '@/socket';
 import VirtualList from 'vue-virtual-scroll-list';
@@ -265,6 +333,10 @@ export default {
   data() {
     return {
       tab: 0,
+      issues: false,
+      verbose: false,
+      search: '',
+      summary: false,
       itemComponent: TaskLogViewRecord,
       output: [],
       outputBuffer: [],
@@ -298,6 +370,15 @@ export default {
   },
 
   computed: {
+    script() { return !!this.item?.params?.script_sha256; },
+    hosts() { return this.isTaskStopped && !this.script ? recap(this.output) : []; },
+    compact() {
+      return this.hosts.length ? withoutSetupNoise(this.output) : this.output;
+    },
+    visible() {
+      if (this.issues || this.search) return logMatches(this.output, this.search, this.issues);
+      return this.verbose ? this.output : this.compact;
+    },
     itemId() {
       return this.item?.id;
     },
@@ -405,10 +486,19 @@ export default {
       });
     },
 
+    focusHost(host) {
+      this.issues = false;
+      this.search = host;
+      this.summary = false;
+    },
     reset() {
+      this.verbose = false;
+      this.search = '';
+      this.issues = false;
+      this.summary = false;
       this.output = [];
       this.outputBuffer = [];
-      this.outputInterval = null;
+
       this.user = {};
       this.schedule = null;
       this.integration = null;

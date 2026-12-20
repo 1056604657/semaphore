@@ -347,6 +347,8 @@ func Route(
 	// Any member reads these: the lists answer only what the member may see
 	projectMemberAPI := authenticatedAPI.PathPrefix("/project/{project_id}").Subrouter()
 	projectMemberAPI.Use(projects.ProjectMiddleware)
+	projectMemberAPI.Path("/scripts").HandlerFunc(taskController.Scripts).Methods("GET", "POST")
+	projectMemberAPI.Path("/scripts/{run_id}").HandlerFunc(taskController.ScriptResult).Methods("GET")
 	projectMemberAPI.Path("/role").HandlerFunc(projects.GetUserRole).Methods("GET", "HEAD")
 	projectMemberAPI.Path("/tasks").HandlerFunc(taskController.GetAllTasks).Methods("GET", "HEAD")
 	projectMemberAPI.HandleFunc("/tasks/last", taskController.GetLastTasks).Methods("GET", "HEAD")

@@ -3,6 +3,8 @@ package db
 // HostAudit snapshots names and cloud identity even when an inventory changes.
 // No module arguments, stdout, exception text or free-form task names.
 type HostAudit struct {
+	Script      string     `json:"script,omitempty"`
+	ExitCode    *int       `json:"exit_code,omitempty"`
 	TaskID      int        `json:"task_id"`
 	Index       int        `json:"index"`
 	TemplateID  int        `json:"template_id"`

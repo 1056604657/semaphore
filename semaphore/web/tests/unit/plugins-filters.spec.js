@@ -85,7 +85,8 @@ describe('plugins/filters', () => {
 
     it('converts ANSI colors to styled spans', () => {
       const html = formatLog(`${ESC}[31mfail${ESC}[0m ok`);
-      expect(html).to.include('color:rgb(170,0,0)');
+      expect(html).to.include('color:rgb(255,126,135)');
+      expect(formatLog(`${ESC}[32mok${ESC}[0m`)).to.include('color:rgb(68,212,154)');
       expect(html).to.include('fail');
       expect(html).to.include('ok');
       expect(html).to.not.include(ESC);

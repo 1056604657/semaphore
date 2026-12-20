@@ -167,6 +167,11 @@ const routes = [
     component: Environment,
   },
   {
+    name: 'batch-scripts',
+    path: '/project/:projectId/scripts',
+    component: () => import('../views/project/Scripts.vue'),
+  },
+  {
     path: '/project/:projectId/rocky',
     component: Rocky,
   },
