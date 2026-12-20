@@ -29,10 +29,16 @@ ansible-playbook -i inventories/test/hosts.yml playbooks/connectivity.yml --limi
 ansible-playbook -i inventories/test/hosts.yml playbooks/inspection.yml --limit test-web-01
 ```
 
-Limit 填清单别名，逗号分隔多个名字。显式填写 managed 会覆盖整个受管组。标准 Ansible Limit 支持模式匹配，生产模板仅允许受信任的运维账号编辑。云选机和服务端目标授权仍在计划中。
+Limit 填清单别名，逗号分隔多个名字。显式填写 managed 会覆盖整个受管组。标准 Ansible Limit 支持模式匹配，生产模板仅允许受信任的运维账号编辑。使用二开版 Semaphore 的真实 BCC 清单时，运行前在选机窗口勾选目标或输入主机名和私网 IP。平台核验所选来源并生成本次执行清单。
 
-要验证软件包采集，为巡检命令附加 `-e inspection_collect_packages=true`。需要 RPM 系统及远端 Python 的 rpm 绑定。包清单只在本次执行的内存里使用，日志仅输出包名数量。后续将增加审计和 CVE 比对存储。
+要验证软件包采集，为巡检命令附加 `-e inspection_collect_packages=true`。需要 RPM 系统及远端 Python 的 rpm 绑定。任务日志仅输出包名数量。直接从命令行运行不会写入 Semaphore。通过二开版 Semaphore 的真实 BCC 模板运行并启用此参数后，资产中心会保存每台机器最近一次采集的包名、版本（含 epoch 和 release）与架构。
 
 ## 在 Semaphore 中配置
 
 将本目录作为独立项目导入内部 GitLab，在 Semaphore 创建只读仓库连接、登录名为 ansible 的 SSH 凭据和包含 managed 组的 Inventory。创建两个 Ansible 任务模板，分别指向 playbooks/connectivity.yml 和 playbooks/inspection.yml，启用运行时填写 Limit。若连接整个 GitHub 仓库，两个路径应加 ansible/ 前缀。生产与测试使用独立的项目、凭据及清单。
+
+## 在资产中心查看结果
+
+1. 使用 2.20.26-ops.7 或更新的二开版，在项目的“资产中心 / Assets”选择 BCC 清单。点击“同步云资产 / Sync cloud”只读取云端实例资料。演示清单只提供模拟资产，不能执行任务。
+2. 在任务模板选择同一真实 BCC 清单，先对一台授权的测试机运行连通性检查，再手动运行系统巡检。任务结束后用资产中心标题旁的刷新按钮读取已保存的数据。点主机名查看详情。未采集到的字段留空，保留的旧记录带采集时间。
+3. 保留本目录的两个入口文件名和角色中的 `semaphore_asset_*` 标签。平台只在真实 BCC 本地执行任务中临时加载回调，静态清单、命令行和普通任务不写资产库。包采集默认关闭，按需在模板变量中设置 `inspection_collect_packages: true`。包版本和系统信息对有项目读取权限的用户可见，生产项目只授权给受信任的人员。

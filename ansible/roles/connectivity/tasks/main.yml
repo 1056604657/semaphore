@@ -18,4 +18,5 @@
     fail_msg: 当前连接用户应为 ansible，请核对清单及凭据。
 
 - name: 验证 Python 与 Ansible 模块可以正常工作
+  tags: [semaphore_asset_ping]
   ansible.builtin.ping:

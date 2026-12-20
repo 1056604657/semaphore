@@ -65,6 +65,10 @@ type Target struct {
 	Provider string `json:"provider,omitempty"` // Empty identifies legacy BCC targets.
 }
 type Host struct {
+	CPU      int    `json:"cpu,omitempty"`
+	MemoryGB int    `json:"memory_gb,omitempty"`
+	Zone     string `json:"zone,omitempty"`
+	Spec     string `json:"spec,omitempty"`
 	Target
 	Status  string   `json:"status"`
 	Tags    []string `json:"tags,omitempty"`
@@ -201,7 +205,7 @@ func list(ctx context.Context, client *http.Client, a Account, secret db.LoginPa
 			return nil, errors.New("BCC list unavailable")
 		}
 		for _, i := range data.Instances {
-			h := Host{Target: Target{ID: i.InstanceId, Account: a.Name, Region: a.Region, Hostname: i.Hostname, IP: i.InternalIP}, Status: string(i.Status)}
+			h := Host{Target: Target{ID: i.InstanceId, Account: a.Name, Region: a.Region, Hostname: i.Hostname, IP: i.InternalIP}, Status: string(i.Status), CPU: i.CpuCount, MemoryGB: i.MemoryCapacityInGB, Zone: i.ZoneName, Spec: i.Spec}
 			for _, tag := range i.Tags {
 				h.Tags = append(h.Tags, tag.TagKey+"="+tag.TagValue)
 			}

@@ -17,6 +17,7 @@ import Settings from '../views/project/Settings.vue';
 import Templates from '../views/project/Templates.vue';
 import TemplateView from '../views/project/TemplateView.vue';
 import Environment from '../views/project/Environment.vue';
+import Assets from '../views/project/Assets.vue';
 import Inventory from '../views/project/Inventory.vue';
 import Keys from '../views/project/Keys.vue';
 import Repositories from '../views/project/Repositories.vue';
@@ -162,6 +163,10 @@ const routes = [
   {
     path: '/project/:projectId/environment',
     component: Environment,
+  },
+  {
+    path: '/project/:projectId/assets',
+    component: Assets,
   },
   {
     path: '/project/:projectId/inventory',

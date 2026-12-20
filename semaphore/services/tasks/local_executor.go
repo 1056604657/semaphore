@@ -85,6 +85,7 @@ type LocalExecutor struct {
 	// upcoming KubernetesExecutor, which will call Prepare to compute args/env on the
 	// runner host and then dispatch them into a Pod).
 	preparedEnv       []string
+	assetCapture      *assetCapture
 	preparedArgsMap   map[string][]string
 	preparedInputs    map[string]string
 	preparedParams    any
@@ -839,6 +840,10 @@ func (t *LocalExecutor) Run(username string, incomingVersion *string, alias stri
 		return err
 	}
 
+	if t.assetCapture != nil {
+		finish := t.startAssetCapture()
+		defer finish()
+	}
 	err := t.App.Run(db_lib.LocalAppRunningArgs{
 		CliArgs:         t.preparedArgsMap,
 		EnvironmentVars: t.preparedEnv,

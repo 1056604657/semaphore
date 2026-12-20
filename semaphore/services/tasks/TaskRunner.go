@@ -542,6 +542,7 @@ func (t *TaskRunner) prepareCloudInventory() error {
 	}
 	local.Inventory.Type = db.InventoryStaticYaml
 	local.Inventory.Inventory = content
+	t.configureAssetCapture(local, inv, targets, result, tpl.Playbook)
 	return nil
 }
 

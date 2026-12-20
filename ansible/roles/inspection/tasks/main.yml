@@ -1,5 +1,6 @@
 ---
 - name: 采集系统、硬件和运行环境
+  tags: [semaphore_asset_setup]
   ansible.builtin.setup:
     gather_subset:
       - "!all"
@@ -39,6 +40,7 @@
   when: ansible_facts['os_family'] == 'RedHat'
 
 - name: 按需读取完整 RPM 清单，保留 epoch、release 和架构
+  tags: [semaphore_asset_packages]
   ansible.builtin.package_facts:
     manager: rpm
   when:

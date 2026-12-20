@@ -1,5 +1,6 @@
 ---
 - name: "读取文件系统{{ disk_check.label }}使用率"
+  tags: [semaphore_asset_disk]
   ansible.builtin.command: "df {{ disk_check.flag }} -x tmpfs -x devtmpfs"
   environment:
     LC_ALL: C

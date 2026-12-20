@@ -487,6 +487,8 @@ func Route(
 
 	projectInventoryManagement := projectUserAPI.PathPrefix("/inventory").Subrouter()
 	projectInventoryManagement.Use(projects.InventoryMiddleware)
+	projectInventoryManagement.HandleFunc("/{inventory_id}/assets", projects.InventoryAssets(encryptionService)).Methods("GET", "POST")
+	projectInventoryManagement.HandleFunc("/{inventory_id}/assets/{asset_key}/packages", projects.AssetPackages).Methods("GET")
 
 	projectInventoryManagement.HandleFunc("/{inventory_id}", projects.GetInventory).Methods("GET", "HEAD")
 	projectInventoryManagement.HandleFunc("/{inventory_id}/refs", projects.GetInventoryRefs).Methods("GET", "HEAD")

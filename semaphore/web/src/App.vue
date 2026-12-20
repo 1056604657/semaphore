@@ -1252,6 +1252,13 @@ export default {
             testId: 'sidebar-schedule',
           },
           {
+            key: 'assets',
+            icon: 'mdi-server-network',
+            title: this.$t('assets.title'),
+            to: `${base}/assets`,
+            testId: 'sidebar-assets',
+          },
+          {
             key: 'inventory',
             icon: 'mdi-monitor-multiple',
             title: this.$t('inventory'),
