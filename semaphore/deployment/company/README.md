@@ -17,3 +17,9 @@ docker compose ps
 - 首次登录后，在审计日志中核对登录事件。为每个安装实例配置不同的 SEMAPHORE_AUDIT_INSTANCE_ID，保留期限按内部要求配置。
 - 定期备份 PostgreSQL 和 semaphore_config 配置卷，单独加密保管 .env 及其中的凭据保护密钥。保留数据库与密钥配套的恢复版本。初始化脚本生成的新密钥不能解密以前保存的凭据。
 - 使用 docker compose stop 停止，docker compose start 启动。数据库卷、配置卷和 .env 均需持久保存。
+
+## Rocky 官方公告
+
+本目录的 Compose 默认开启 `SEMAPHORE_ROCKY_FEED=true`。请允许 Semaphore 访问 `https://errata.rockylinux.org`，只请求公共公告分页，不上传内部主机或软件包信息。服务启动后同步最新页，约每 6 小时更新最新页，后台每 2 分钟回补一页历史数据。若禁止定时出站，在 `.env` 设置 `SEMAPHORE_ROCKY_FEED=false` 并重新创建应用容器。手动同步仍需访问公告源。直接运行二进制程序时，只有显式配置为 `true` 才启动后台同步。
+
+升级到 2.20.26-ops.9 前备份数据库，迁移新增两张公告表。仅同步公告不会运行 Ansible。主机软件包采集需要按 [Ansible 指南](../../../ansible/README.md) 更新 GitLab 的角色、配置调查变量并人工发起巡检。

@@ -17,6 +17,7 @@ import Settings from '../views/project/Settings.vue';
 import Templates from '../views/project/Templates.vue';
 import TemplateView from '../views/project/TemplateView.vue';
 import Environment from '../views/project/Environment.vue';
+import Rocky from '../views/project/Rocky.vue';
 import HostAudit from '../views/project/HostAudit.vue';
 import Assets from '../views/project/Assets.vue';
 import Inventory from '../views/project/Inventory.vue';
@@ -164,6 +165,10 @@ const routes = [
   {
     path: '/project/:projectId/environment',
     component: Environment,
+  },
+  {
+    path: '/project/:projectId/rocky',
+    component: Rocky,
   },
   {
     path: '/project/:projectId/host-audit',

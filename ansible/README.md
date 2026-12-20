@@ -31,7 +31,7 @@ ansible-playbook -i inventories/test/hosts.yml playbooks/inspection.yml --limit 
 
 Limit 填清单别名，逗号分隔多个名字。显式填写 managed 会覆盖整个受管组。标准 Ansible Limit 支持模式匹配，生产模板仅允许受信任的运维账号编辑。使用二开版 Semaphore 的真实 BCC 清单时，运行前在选机窗口勾选目标或输入主机名和私网 IP。平台核验所选来源并生成本次执行清单。
 
-要验证软件包采集，为巡检命令附加 `-e inspection_collect_packages=true`。需要 RPM 系统及远端 Python 的 rpm 绑定。任务日志仅输出包名数量。直接从命令行运行不会写入 Semaphore。通过二开版 Semaphore 的真实 BCC 模板运行并启用此参数后，资产中心会保存每台机器最近一次采集的包名、版本（含 epoch 和 release）与架构。
+要验证软件包采集，为巡检命令附加 `-e inspection_collect_packages=true`。需要 RPM 系统及远端 Python 的 rpm 绑定。任务日志仅输出包名数量。直接从命令行运行不会写入 Semaphore。通过二开版 Semaphore 的真实 BCC 模板运行并启用此参数后，资产中心会保存每台机器最近一次采集的包名、版本（含 epoch 和 release）、架构和 RPM 厂商。
 
 ## 在 Semaphore 中配置
 
@@ -50,3 +50,11 @@ Limit 填清单别名，逗号分隔多个名字。显式填写 managed 会覆�
 - 将本次两个角色的更新同步到内部 GitLab。保留 `semaphore_audit_*` 和 `semaphore_asset_*` 标签，可在详情中看到中英文步骤说明。自定义步骤默认显示模块名，受保护步骤仅显示状态。平台负责加载回调，无需在 GitLab 保存额外凭据。
 - 排查时先看每台主机的结果，再看单步和原任务。标记“错误已处理”表示有忽略或救援的错误，需要按业务含义判断。记录不完整时请核对原任务和执行器日志。原始任务日志仍应使用 `no_log: true` 保护敏感步骤，避免在任务名、主机别名、路径和调试输出中写入机密。
 - 命令行直接运行、远程 Runner 和升级前的历史任务不产生这类记录。逐机审计记录的是 Ansible 回调报告的操作，不覆盖服务器上的手工登录或其他进程。
+
+## 为 Rocky 公告准备软件包清单
+
+1. 把本目录的角色更新同步到内部 GitLab。保持任务模板的 Playbook 为 `playbooks/inspection.yml`，绑定固定 BCC 清单，允许指定 Limit。先在资产中心手动同步云资产。
+2. 在巡检模板的调查变量（Survey Variables）里增加字符串 `inspection_collect_packages`，标题可用“Collect RPMs”。使用默认的 Ansible 额外变量目标，不设为环境变量。默认值可填 `false`，也可以使用有 `true` 和 `false` 两个字符串值的单选项。
+3. 在「安全公告 / Security advisories」点击「采集软件包」。选择可执行的巡检模板后，标准任务窗口会预填 `true`。核对目标、手动选择服务器并确认运行。选择范围由操作人决定。首次上线只对一台授权测试机执行，确认 Rocky 版本、RPM 厂商、内核版本均正确后再扩大范围。
+4. 任务结束后打开公告并确认只读核对。这个动作只使用项目中已保存的清单，不发起 SSH。软件包或云清单超过 24 小时、SSH 不可达、来源不明等情况要单独复核。旧版没有采集厂商，升级后请重新采集。报告可导出为 JSON，含主机名、私网 IP 和软件包版本，仅供内部保管。
+5. `inspection_collect_packages` 默认为关闭。启用后只读调用 Ansible 的 RPM 查询和 `rpm -qa`，用包名、完整版本、架构关联厂商。没有安装、升级或重启步骤。安全公告提供版本核对依据，实际变更前请按内部流程核对启用的仓库、模块流、版本锁和更新公告。

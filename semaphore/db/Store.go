@@ -643,6 +643,7 @@ type Store interface {
 	InventoryManager
 	AssetStore
 	HostAuditStore
+	RockyStore
 	RepositoryManager
 	HostConfigManager
 	EnvironmentManager

@@ -24,6 +24,7 @@ type Facts struct {
 
 type Package struct {
 	Name    string `json:"name"`
+	Vendor  string `json:"vendor,omitempty"`
 	Version string `json:"version"`
 	Arch    string `json:"arch"`
 }

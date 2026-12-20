@@ -192,7 +192,21 @@ class CallbackModule(CallbackBase):
             packages = []
             for name, versions in sorted(facts["packages"].items()):
                 for v in versions:
-                    version = "{}:{}-{}".format(v.get("epoch") or 0, v["version"], v["release"])
+                    epoch = str(v.get("epoch") or 0)
+                    if epoch in ("None", "(none)"):
+                        epoch = "0"
+                    version = "{}:{}-{}".format(epoch, v["version"], v["release"])
                     packages.append({"name": name, "version": version, "arch": v["arch"]})
             self.write(result, ssh="reachable", packages=packages)
+        if action == "command" and "semaphore_asset_vendor" in tags and data.get("rc") == 0:
+            packages = self.rows.get(result._host.get_name(), {}).get("packages")
+            if packages:
+                vendors = {}
+                for line in data.get("stdout_lines", []):
+                    parts = line.split("\t")
+                    if len(parts) == 4:
+                        vendors[tuple(parts[:3])] = parts[3][:128]
+                for pkg in packages:
+                    pkg["vendor"] = vendors.get((pkg["name"], pkg["version"], pkg["arch"]), "")
+                self.write(result, packages=packages)
 `

@@ -53,6 +53,22 @@
     - ansible_facts['os_family'] == 'RedHat'
   no_log: true
 
+- name: 读取 RPM 厂商以区分发行版与第三方软件包
+  tags: [semaphore_asset_vendor]
+  ansible.builtin.command:
+    argv:
+      - rpm
+      - -qa
+      - --queryformat
+      - '%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\t%{VENDOR}\n'
+  when:
+    - inspection_collect_packages | bool
+    - ansible_facts['os_family'] == 'RedHat'
+  no_log: true
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
 - name: 输出逐机巡检摘要
   tags: [semaphore_audit_summary]
   ansible.builtin.debug:

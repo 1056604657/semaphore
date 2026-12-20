@@ -27,6 +27,7 @@ import (
 	proServer "github.com/semaphoreui/semaphore/pro/services/server"
 	proTasks "github.com/semaphoreui/semaphore/pro/services/tasks"
 	"github.com/semaphoreui/semaphore/services/audit"
+	"github.com/semaphoreui/semaphore/services/rocky"
 	"github.com/semaphoreui/semaphore/services/schedules"
 	"github.com/semaphoreui/semaphore/services/server"
 	"github.com/semaphoreui/semaphore/services/tasks"
@@ -362,6 +363,12 @@ func runService() {
 	taskPool.LogRunnerStateSnapshot()
 	go schedulePool.Run()
 	go taskPool.Run()
+
+	if os.Getenv("SEMAPHORE_ROCKY_FEED") == "true" {
+		feedCtx, stopFeed := context.WithCancel(context.Background())
+		defer stopFeed()
+		go rocky.Run(feedCtx, store)
+	}
 
 	secretStorageSyncScheduler.Start()
 	defer secretStorageSyncScheduler.Stop()

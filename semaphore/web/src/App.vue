@@ -1258,6 +1258,13 @@ export default {
             to: `${base}/assets`,
             testId: 'sidebar-assets',
           },
+          {
+            key: 'rocky',
+            icon: 'mdi-shield-search',
+            title: this.$t('rocky.title'),
+            to: `${base}/rocky`,
+            testId: 'sidebar-rocky',
+          },
           ...((this.user || {}).can_read_audit_log ? [{
             key: 'host-audit',
             icon: 'mdi-clipboard-text-clock-outline',

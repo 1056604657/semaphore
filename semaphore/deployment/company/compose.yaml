@@ -16,7 +16,7 @@ services:
       retries: 20
 
   semaphore:
-    image: ${SEMAPHORE_IMAGE:-semaphore-ops:2.20.26-ops.8}
+    image: ${SEMAPHORE_IMAGE:-semaphore-ops:2.20.26-ops.9}
     pull_policy: never
     build:
       context: ../..
@@ -40,6 +40,7 @@ services:
       SEMAPHORE_ADMIN_PASSWORD: ${SEMAPHORE_ADMIN_PASSWORD:?run sh init.sh}
       SEMAPHORE_ACCESS_KEY_ENCRYPTION: ${SEMAPHORE_ACCESS_KEY_ENCRYPTION:?run sh init.sh}
       SEMAPHORE_DEFAULT_GLOBAL_RUNNERS_MODE: disable
+      SEMAPHORE_ROCKY_FEED: ${SEMAPHORE_ROCKY_FEED:-true}
       SEMAPHORE_AUDIT_ENABLED: "true"
       SEMAPHORE_AUDIT_INSTANCE_ID: ${SEMAPHORE_AUDIT_INSTANCE_ID:-ops-main}
       ANSIBLE_HOST_KEY_CHECKING: "True"

@@ -1,0 +1,515 @@
+<template>
+  <div class="rocky" :class="{night: $vuetify.theme.dark}">
+    <v-toolbar flat>
+      <v-app-bar-nav-icon @click="drawer" />
+      <v-toolbar-title>{{ t('title') }}</v-toolbar-title>
+      <v-spacer />
+      <v-btn icon :title="$t('assets.read')" :disabled="busy" @click="load(page)">
+        <v-icon>mdi-refresh</v-icon>
+      </v-btn>
+    </v-toolbar>
+    <main>
+      <header>
+        <div>
+          <h2>{{ t('heading') }}</h2>
+          <p>{{ t('intro') }}</p>
+        </div>
+        <div class="actions">
+        <v-btn outlined color="primary" v-if="manager" @click="prepare">
+          <v-icon left small>mdi-package-variant</v-icon>{{ t('capture') }}
+        </v-btn>
+        <v-btn depressed color="primary" v-if="manager" :loading="syncing" :disabled="busy"
+          data-testid="rocky-sync" @click="load(1, true)">
+          <v-icon left small>mdi-sync</v-icon>{{ t('sync') }}
+        </v-btn>
+        </div>
+      </header>
+      <div class="source">
+        <v-icon small>mdi-cloud-check-outline</v-icon>
+        {{ feed.updated ? t('last') + ' · ' + date(feed.updated) : t('never') }}
+        <span v-if="feed.pages">{{ t('backfill', {done: feed.next, total: feed.pages}) }}</span>
+      </div>
+      <v-alert v-if="error || feed.failed || stale" text type="warning">
+        {{ t(error || (feed.failed ? 'failed' : 'staleFeed')) }}
+      </v-alert>
+      <section>
+        <div class="tools">
+          <v-text-field outlined dense clearable hide-details prepend-inner-icon="mdi-magnify"
+            :placeholder="t('search')" v-model="query" maxlength="120" @input="search" />
+          <v-select outlined dense hide-details clearable :label="t('version')"
+            :items="[8, 9, 10]" v-model="major" @change="load(1)" />
+        </div>
+        <div class="tabs">
+          <button v-for="kind in ['all', 'critical', 'important']" :key="kind"
+            :class="{active: severity === kind}" @click="severity = kind; load(1)">
+            {{ t(kind) }} <b>{{ total(kind) }}</b>
+          </button>
+        </div>
+        <v-progress-linear v-if="busy" indeterminate />
+        <div class="scroll" v-if="items.length">
+          <table>
+            <thead><tr>
+              <th>{{ t('severity') }}</th><th>{{ t('notice') }}</th><th>Rocky Linux</th>
+              <th>CVE</th><th>{{ t('release') }}</th><th></th>
+            </tr></thead>
+            <tbody>
+              <tr v-for="a in items" :key="a.id + '-' + a.major" @click="open(a)">
+                <td><span :class="['badge',a.severity]">{{ t(a.severity) }}</span></td>
+                <td><button @click.stop="open(a)">{{ a.id }}</button>
+                  <small>{{ a.title }}</small></td>
+                <td><span class="os">Rocky {{ a.major }}</span></td>
+                <td class="mono">{{ firstCVE(a) }}
+                  <b v-if="a.cves.length > 1">+{{ a.cves.length - 1 }}</b>
+                </td>
+                <td>{{ date(a.published, true) }}</td>
+                <td><v-icon small>mdi-chevron-right</v-icon></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-else-if="!busy" class="empty">
+          <v-icon size="40">mdi-shield-search</v-icon>
+          <p>{{ t(feed.updated ? 'none' : 'first') }}</p>
+          <p v-if="!manager">{{ t('permissions') }}</p>
+        </div>
+        <v-pagination v-if="total(severity) > 20" :value="page" class="py-3"
+          :length="Math.ceil(total(severity) / 20)" :total-visible="6" @input="load($event)" />
+      </section>
+    </main>
+    <v-dialog v-model="prepareDialog" max-width="540">
+      <v-card>
+        <v-card-title>{{ t('capture') }}</v-card-title>
+        <v-card-text>
+          <v-progress-linear v-if="preparing" indeterminate />
+          <p v-else-if="prepareError">{{ t('error') }}</p>
+          <template v-else-if="templates.length">
+            <v-select v-model="template" :items="templates" return-object dense outlined
+              item-text="name" item-value="id" :label="t('selectTemplate')" />
+            {{ t('manual') }}
+          </template>
+          <p v-else>
+            {{ t('noTemplate') }}
+            <router-link :to="'/project/' + projectId + '/templates'">
+              {{ $t('taskTemplates') }}
+            </router-link>
+          </p>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn text @click="prepareDialog = false">{{ $t('assets.close') }}</v-btn>
+          <v-btn color="primary" :disabled="!template" depressed
+            @click="prepareDialog = false; taskDialog = true">{{ t('choose') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+    <NewTaskDialog v-model="taskDialog" :template="template" :source-task="rpmTask"
+      :project-id="projectId" :can-read="true" :key="projectId" />
+    <v-dialog :value="!!item" @input="close" scrollable :max-width="report ? 1120 : 800">
+      <v-card class="review" v-if="item" :class="{night: $vuetify.theme.dark}">
+        <v-card-title>
+          <span :class="['badge',item.severity]">{{ t(item.severity) }}</span>
+          <strong>{{ item.id }}</strong><span class="os">Rocky {{ item.major }}</span>
+          <v-spacer />
+          <v-btn icon :title="$t('assets.close')" @click="close"><v-icon>mdi-close</v-icon></v-btn>
+        </v-card-title>
+        <v-card-text>
+          <v-progress-linear v-if="loading" indeterminate />
+          <v-alert v-if="problem" text type="error">{{ t(problem) }}</v-alert>
+          <template v-if="!report">
+            <h3>{{ item.title }}</h3>
+            <a :href="'https://errata.rockylinux.org/api/v2/advisories/' + item.id"
+              target="_blank" rel="noopener noreferrer">
+              {{ t('link') }} ↗
+            </a> · {{ date(item.published, true) }}
+            <div class="cves">
+              <span v-for="id in item.cves" :key="id">{{ id }}</span>
+              <small v-if="!item.cves.length">{{ t('noCVE') }}</small>
+            </div>
+            <v-alert v-if="item.incomplete" type="warning" text>{{ t('noFix') }}</v-alert>
+            <p v-if="item.reboot">{{ t('rebootHint') }}</p>
+            <p v-if="item.restart">{{ t('restartHint') }}</p>
+            <h3>{{ t('fixes') }} · {{ item.count }}</h3>
+            <div class="scroll fixes">
+              <table><tbody>
+                <tr v-for="(fix, i) in item.fixes" :key="i">
+                  <td>{{ fix.name }}</td><td>{{ fix.arch }}</td>
+                  <td class="mono">{{ fix.version }}</td>
+                </tr>
+              </tbody></table>
+            </div>
+            <div class="hint">
+              <b>{{ t('scope') }}</b>
+              <div>{{ t('help') }}</div>
+              <div>{{ t('collect') }}</div>
+              <router-link :to="'/project/' + projectId + '/assets'">
+                {{ $t('assets.title') }}
+              </router-link> ·
+              <router-link :to="'/project/' + projectId + '/templates'">
+                {{ $t('taskTemplates') }}
+              </router-link>
+            </div>
+            <p v-if="!manager">{{ t('permissions') }}</p>
+          </template>
+          <template v-else>
+            <div class="line">
+              <h3>{{ t('report') }}</h3>
+              <span>{{ t('coverage',{hosts: report.rows.length, sources:report.sources}) }}</span>
+              <small>{{ date(report.at) }}</small>
+            </div>
+            <p>{{ t('baseline') }}</p>
+            <v-alert v-if="report.missing.length" type="warning" text>
+              {{ t('missing') }} · {{ report.missing.join(', ') }}
+            </v-alert>
+            <div class="empty" v-if="!report.rows.length">{{ t('noHosts') }}</div>
+            <template v-else>
+              <v-text-field outlined dense clearable hide-details v-model="hostQuery"
+                @input="resultPage = 1" :placeholder="t('find')" prepend-inner-icon="mdi-magnify" />
+              <div class="tabs">
+                <button v-for="k in groups" :key="k" :class="{active: group === k}"
+                  @click="group = k; resultPage = 1">
+                  {{ t(k) }} <b>{{ subset(k).length }}</b>
+                </button>
+              </div>
+              <div class="scroll" v-if="filtered.length">
+                <table>
+                  <thead><tr>
+                    <th>{{ $t('assets.host') }}</th><th>{{ $t('assets.account') }}</th>
+                    <th>{{ t('state') }}</th><th>{{ t('at') }}</th>
+                  </tr></thead>
+                  <tbody v-for="(h,i) in visible" :key="i">
+                    <tr>
+                      <td><strong>{{ h.hostname || h.id }}</strong>
+                        <small class="mono">{{ h.ip }}</small></td>
+                      <td>{{ h.account }}<small>{{ h.region }} · {{ h.os }}</small></td>
+                      <td><span :class="['badge',h.state]">{{ t(h.state) }}</span>
+                        <small v-if="h.reason">{{ t(h.reason) }}</small></td>
+                      <td>{{ date(h.at) }}<small v-if="h.task">#{{ h.task }}</small></td>
+                    </tr>
+                    <tr v-if="h.evidence.length">
+                      <td colspan="4" class="evidence">
+                        <details :key="h.id + h.hostname" :open="h.state === 'below'
+                          || h.state === 'reboot'">
+                          <summary>{{ t('more') }} · {{ h.evidence.length }}</summary>
+                          <p v-if="h.kernel">{{ $t('assets.kernel') }} · {{ h.kernel }}</p>
+                          <div v-for="(e,j) in h.evidence" :key="j" class="pkg">
+                            <b>{{ e.name }}.{{ e.arch }}</b>
+                            <span>{{ t('installed') }} · {{ e.installed }}</span>
+                            <span>{{ t('fixedVersion') }} · {{ e.fixed || '—' }}</span>
+                            <span>{{ t(e.state) }}</span>
+                          </div>
+                        </details>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div v-else class="empty">{{ t('noMatches') }}</div>
+              <v-pagination v-if="filtered.length > 10" v-model="resultPage"
+                :length="Math.ceil(filtered.length / 10)" :total-visible="5" />
+            </template>
+          </template>
+        </v-card-text>
+        <v-card-actions>
+          <v-btn text v-if="report" @click="report = null">{{ t('back') }}</v-btn>
+          <v-btn text v-if="report" @click="download">{{ t('export') }}</v-btn>
+          <v-spacer />
+          <v-btn v-if="manager" color="primary" depressed :loading="loading"
+            :disabled="!ready || !!problem" @click="review" data-testid="review">
+            <v-icon small left>mdi-clipboard-search-outline</v-icon>
+            {{ t(report ? 'again' : 'confirm') }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+  </div>
+</template>
+
+<script>
+import axios from 'axios';
+import NewTaskDialog from '@/components/NewTaskDialog.vue';
+import PermissionsCheck from '@/components/PermissionsCheck';
+import EventBus from '@/event-bus';
+import { USER_PERMISSIONS } from '@/lib/constants';
+
+export default {
+  mixins: [PermissionsCheck],
+  components: { NewTaskDialog },
+  props: { projectId: Number },
+  data() {
+    return {
+      templates: [],
+      template: null,
+      prepareError: false,
+      prepareDialog: false,
+      preparing: false,
+      taskDialog: false,
+      rpmTask: { environment: JSON.stringify({ inspection_collect_packages: 'true' }) },
+      request: 0,
+      detail: 0,
+      item: null,
+      report: null,
+      feed: {},
+      counts: {},
+      items: [],
+      query: '',
+      major: null,
+      severity: 'all',
+      page: 1,
+      busy: false,
+      syncing: false,
+      loading: false,
+      ready: false,
+      error: '',
+      problem: '',
+      timer: null,
+      group: 'below',
+      hostQuery: '',
+      resultPage: 1,
+      groups: ['below', 'reboot', 'review', 'fixed', 'na', 'any'],
+    };
+  },
+  computed: {
+    manager() { return this.can(USER_PERMISSIONS.manageProjectResources); },
+    url() { return `/api/project/${this.projectId}/rocky`; },
+    path() { return `${this.url}/${this.item.id}/${this.item.major}`; },
+    stale() { return this.feed.updated && Date.now() - this.feed.updated > 86400000; },
+    filtered() { return this.subset(this.group); },
+    visible() { return this.filtered.slice((this.resultPage - 1) * 10, this.resultPage * 10); },
+  },
+  watch: {
+    projectId: {
+      immediate: true,
+      handler() {
+        this.close();
+        this.taskDialog = false;
+        this.prepareDialog = false;
+        this.template = null;
+        this.templates = [];
+        this.feed = {};
+        this.query = '';
+        this.major = null;
+        this.severity = 'all';
+        this.items = [];
+        this.counts = {};
+        this.load(1);
+      },
+    },
+  },
+  beforeDestroy() { clearTimeout(this.timer); },
+  methods: {
+    t(key, args) { return this.$t(`rocky.${key}`, args); },
+    drawer() { EventBus.$emit('i-show-drawer'); },
+    date(value, short) {
+      if (!value) return '—';
+      const d = new Date(value);
+      const locale = this.$i18n.locale.replace('_', '-');
+      return short ? d.toLocaleDateString(locale) : d.toLocaleString(locale);
+    },
+    firstCVE(a) {
+      const q = (this.query || '').toLowerCase();
+      return a.cves.find((v) => v.toLowerCase().includes(q)) || a.cves[0] || '—';
+    },
+    total(k) {
+      if (k !== 'all') return this.counts[k] || 0;
+      return Object.values(this.counts).reduce((s, n) => s + n, 0);
+    },
+    async prepare() {
+      const pid = this.projectId;
+      this.template = null;
+      this.prepareDialog = true;
+      this.preparing = true;
+      this.prepareError = false;
+      try {
+        const [{ data: inventories }, { data: templates }] = await Promise.all([
+          axios.get(`/api/project/${pid}/inventory?app=ansible`),
+          axios.get(`/api/project/${pid}/templates?app=ansible`),
+        ]);
+        if (pid !== this.projectId) return;
+        const live = (inventories || []).filter((i) => i.type === 'bcc'
+          && !JSON.parse(i.inventory).demo).map((i) => i.id);
+        this.templates = (templates || []).filter((tpl) => {
+          const survey = (tpl.survey_vars || []).find((v) => v.name === 'inspection_collect_packages');
+          return live.includes(tpl.inventory_id) && tpl.playbook.split('/').pop() === 'inspection.yml'
+            && this.can(USER_PERMISSIONS.runProjectTasks, tpl)
+            && survey && !survey.target && (!survey.type || survey.type === 'text'
+              || (survey.type === 'enum' && (survey.values || []).some((v) => v.value === 'true')));
+        });
+        if (this.templates.length === 1) [this.template] = this.templates;
+      } catch {
+        if (pid === this.projectId) this.prepareError = true;
+      } finally {
+        if (pid === this.projectId) this.preparing = false;
+      }
+    },
+    search() {
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.load(1), 320);
+    },
+    async load(page, sync = false) {
+      clearTimeout(this.timer);
+      this.request += 1;
+      const id = this.request;
+      this.busy = true;
+      this.error = '';
+      this.syncing = sync;
+      const params = {
+        q: this.query,
+        major: this.major,
+        offset: (page - 1) * 20,
+        severity: this.severity === 'all' ? '' : this.severity,
+      };
+      try {
+        const { data } = await axios({ url: this.url, method: sync ? 'post' : 'get', params });
+        if (id !== this.request) return;
+        this.feed = data.feed;
+        this.items = data.items;
+        this.counts = data.counts;
+        this.page = page;
+      } catch {
+        if (id === this.request) this.error = sync ? 'failed' : 'error';
+      } finally {
+        if (id === this.request) {
+          this.busy = false;
+          this.syncing = false;
+        }
+      }
+    },
+    close() {
+      this.detail += 1;
+      this.item = null;
+      this.report = null;
+      this.ready = false;
+      this.problem = '';
+    },
+    async open(row) {
+      this.close();
+      const id = this.detail;
+      this.item = row;
+      this.loading = true;
+      try {
+        const { data } = await axios.get(this.path);
+        if (id === this.detail) {
+          this.item = data;
+          this.ready = true;
+        }
+      } catch {
+        if (id === this.detail) this.problem = 'error';
+      } finally {
+        if (id === this.detail) this.loading = false;
+      }
+    },
+    subset(k) {
+      const q = (this.hostQuery || '').trim().toLowerCase();
+      return this.report.rows.filter((h) => (k === 'any' || h.state === k)
+        && [h.hostname, h.account, h.ip, h.id].join(' ').toLowerCase().includes(q));
+    },
+    async review() {
+      const id = this.detail;
+      this.loading = true;
+      try {
+        const { data } = await axios.post(`${this.path}/review`, {
+          confirm: true, digest: this.item.digest,
+        });
+        if (id !== this.detail) return;
+        this.report = data;
+        this.hostQuery = '';
+        this.group = this.groups.find((k) => this.subset(k).length) || 'any';
+        this.resultPage = 1;
+      } catch (e) {
+        if (id === this.detail) {
+          this.problem = e.response && e.response.status === 409 ? 'conflict' : 'error';
+        }
+      } finally {
+        if (id === this.detail) this.loading = false;
+      }
+    },
+    download() {
+      const body = JSON.stringify({ advisory: this.item, report: this.report }, null, 2);
+      const url = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${this.item.id.replace(':', '-')}-rocky${this.item.major}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+  },
+};
+</script>
+
+<style scoped lang="scss">
+.rocky, .review {
+  --paper:#fff; --base:#f4f7fb; --ink:#192d48; --muted:#60738f; --line:#dfe7f0;
+  --accent:#225ec2; --hover:#ebf3ff;
+  &.night {
+    --paper:#202833; --base:#171e28; --ink:#e4edf9; --muted:#aabed4;
+    --line:#394857; --accent:#94bfff; --hover:#25374f;
+  }
+  background:var(--paper); color:var(--ink); font-size:14px;
+  p { color:var(--muted); margin:7px 0 14px; }
+  .mono, .cves span { font:13px ui-monospace, monospace; }
+  small { display:block; font-size:13px; color:var(--muted); margin-top:3px; }
+  .scroll { overflow:auto; }
+  table { width:100%; border-collapse:collapse; font-size:14px; text-align:left; }
+  td, th { white-space:nowrap; padding:13px 16px; border-bottom:1px solid var(--line); }
+  th { background:var(--base); font-size:12px; color:var(--muted); font-weight:600; }
+  .tabs { display:flex; overflow:auto; gap:4px; padding:0 10px; }
+  .tabs button {
+    padding:14px; border-bottom:3px solid transparent; white-space:nowrap; color:var(--muted);
+    &:hover { color:var(--accent); }
+    &.active { color:var(--accent); border-color:var(--accent); font-weight:600; }
+  }
+  .tabs b, .mono b, .os, .badge, .cves span {
+    background:var(--base); border-radius:6px; padding:4px 8px; font-size:12px;
+    color:var(--muted); letter-spacing:0; line-height:1.5;
+  }
+  .os { font-weight:600; }
+  .badge {
+    font-weight:600;
+    &.critical, &.below { color:#b32540; background:#ffe6ea; }
+    &.important, &.review, &.reboot { color:#975012; background:#ffefd5; }
+    &.fixed { color:#067155; background:#d8f6ec; }
+  }
+  .empty { padding:52px 18px; text-align:center; color:var(--muted); }
+}
+.rocky {
+  min-height:100vh; background:var(--base);
+  main { max-width:1480px; margin:auto; padding:26px 3%; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:14px; }
+  h2 { font-size:22px; font-weight:600; }
+  .actions { display:flex; flex-wrap:wrap; gap:10px; }
+  .source { display:flex; align-items:center; gap:10px; color:var(--muted);
+    font-size:13px; margin:2px 0 22px; flex-wrap:wrap; }
+  section { background:var(--paper); border:1px solid var(--line); border-radius:12px;
+    overflow:hidden; }
+  .tools { padding:18px 20px 4px; display:grid; grid-template-columns:1fr 210px; gap:14px; }
+  .tools .v-input { min-width:0; font-size:14px; }
+  tbody tr { cursor:pointer; &:hover { background:var(--hover); } }
+  td button { color:var(--accent); font-weight:600; }
+  td small { white-space:normal; min-width:215px; max-width:420px; }
+  @media(max-width:1140px) {
+    header { flex-direction:column; align-items:flex-start; margin-bottom:18px; }
+    .tools { grid-template-columns:1fr; padding:12px; }
+    .tabs button, td, th { padding:10px; }
+    main { padding:14px 12px; }
+  }
+}
+.review {
+  .v-card__title, .line { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .v-card__text { color:var(--ink); }
+  .v-card__actions { padding:14px 24px; border-top:1px solid var(--line); flex-wrap:wrap; }
+  .cves { display:flex; flex-wrap:wrap; gap:6px; margin:16px 0; max-height:94px; overflow:auto; }
+  .fixes { max-height:180px; border:1px solid var(--line); margin-top:12px; border-radius:8px; }
+  .hint { background:var(--hover); padding:14px; border-radius:8px; margin:18px 0 0;
+    overflow-wrap:anywhere; line-height:1.7; }
+  .evidence { background:var(--base); font-size:13px; white-space:normal; }
+  summary { cursor:pointer; color:var(--accent); }
+  .pkg { display:grid; grid-template-columns:1fr 1.3fr 1.3fr 1fr; gap:8px; padding:6px 0;
+    overflow-wrap:anywhere; border-top:1px solid var(--line); }
+  td, th { padding:10px; }
+  @media(max-width:680px) {
+    .v-card__actions { padding:8px; gap:8px; }
+    .pkg { grid-template-columns:1fr 1fr; }
+    .v-card__title { font-size:16px; padding:12px; gap:6px; }
+  }
+}
+</style>
