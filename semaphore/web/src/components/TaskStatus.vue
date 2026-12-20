@@ -38,6 +38,7 @@ export default {
           return '';
         case TaskStatus.SUCCESS:
           return 'mdi-check-circle';
+        case TaskStatus.REJECTED:
         case TaskStatus.ERROR:
           return 'mdi-information';
         case TaskStatus.STOPPING:
@@ -49,33 +50,13 @@ export default {
         case TaskStatus.WAITING_CONFIRMATION:
           return 'mdi-pause-circle';
         default:
-          throw new Error(`Unknown task status ${status}`);
+          return 'mdi-help-circle-outline';
       }
     },
 
     humanizeStatus(status) {
-      switch (status) {
-        case TaskStatus.WAITING:
-          return 'Waiting';
-        case TaskStatus.STARTING:
-          return 'Starting...';
-        case TaskStatus.RUNNING:
-          return 'Running';
-        case TaskStatus.SUCCESS:
-          return 'Success';
-        case TaskStatus.ERROR:
-          return 'Failed';
-        case TaskStatus.STOPPING:
-          return 'Stopping...';
-        case TaskStatus.STOPPED:
-          return 'Stopped';
-        case TaskStatus.CONFIRMED:
-          return 'Confirmed';
-        case TaskStatus.WAITING_CONFIRMATION:
-          return 'Waiting confirmation';
-        default:
-          throw new Error(`Unknown task status ${status}`);
-      }
+      if (!Object.values(TaskStatus).includes(status)) return status;
+      return this.$t(status === TaskStatus.STARTING ? 'ops.starting' : `batch.state.${status}`);
     },
 
     getStatusColor(status) {
@@ -88,6 +69,7 @@ export default {
           return 'primary';
         case TaskStatus.SUCCESS:
           return 'success';
+        case TaskStatus.REJECTED:
         case TaskStatus.ERROR:
           return 'error';
         case TaskStatus.STOPPING:
@@ -99,7 +81,7 @@ export default {
         case TaskStatus.WAITING_CONFIRMATION:
           return 'warning';
         default:
-          throw new Error(`Unknown task status ${status}`);
+          return '';
       }
     },
   },

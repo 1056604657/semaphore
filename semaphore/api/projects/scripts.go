@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/semaphoreui/semaphore/api/helpers"
@@ -81,10 +82,40 @@ func (c *TaskController) ScriptResult(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	req, outputs, err := batch.Read(c.store, task)
+	query := r.URL.Query()
+	seen, valid := scriptSlots(query.Get("seen"))
+	if !valid {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	req, outputs, err := batch.Read(c.store, task, seen...)
 	if err != nil {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	helpers.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "status": task.Status, "done": task.Status.IsFinished(), "request": req, "outputs": outputs, "digest": req.Digest()})
+	response := map[string]any{"id": id, "status": task.Status, "done": task.Status.IsFinished(), "outputs": outputs, "digest": req.Digest()}
+	if !query.Has("seen") {
+		response["request"] = req
+	}
+	helpers.WriteJSON(w, http.StatusOK, response)
+}
+
+func scriptSlots(value string) ([]int, bool) {
+	if value == "" {
+		return nil, true
+	}
+	if len(value) > 2000 {
+		return nil, false
+	}
+	var seen []int
+	var used [501]bool
+	for _, s := range strings.Split(value, ",") {
+		i, err := strconv.Atoi(s)
+		if err != nil || i < 1 || i > 500 || used[i] {
+			return nil, false
+		}
+		used[i] = true
+		seen = append(seen, i)
+	}
+	return seen, true
 }

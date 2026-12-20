@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/semaphoreui/semaphore/db"
 	"github.com/semaphoreui/semaphore/pkg/common_errors"
@@ -212,6 +213,19 @@ func (s *AccessKeyServiceImpl) Update(key db.AccessKey) (err error) {
 	oldKey, err = s.accessKeyRepo.GetAccessKey(*key.ProjectID, key.ID)
 	if err != nil {
 		return
+	}
+
+	// Check the plaintext replacement before serializing it or writing to an
+	// external vault. Unrelated login/password credentials may omit a login.
+	if key.Type != db.AccessKeyLoginPassword || key.SourceStorageType != nil ||
+		strings.TrimSpace(key.LoginPassword.Login) == "" || strings.TrimSpace(key.LoginPassword.Password) == "" {
+		refs, refErr := s.accessKeyRepo.GetBCCKeyRefs(*key.ProjectID, key.ID)
+		if refErr != nil {
+			return refErr
+		}
+		if len(refs) > 0 {
+			return common_errors.NewValidationError("BCC requires a local login/password credential with both access key and secret key")
+		}
 	}
 
 	if oldKey.SourceStorageType != nil && !oldKey.IsNativelyReadOnly() {

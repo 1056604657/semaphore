@@ -28,9 +28,9 @@
 
       <span class="ml-3 hidden-xs-only task-log-view__status_part">
 
-        Started <span v-if="user">by <b>{{ user.name }}</b></span>
-
-        at <b>{{ item.start | formatDate }}</b>
+        <span v-if="user">{{ $t('ops.operator') }} <b>{{ user.name }}</b></span>
+        <span v-if="item.start">
+          · {{ $t('ops.started') }} <b>{{ item.start | formatDate }}</b></span>
       </span>
 
       <span class="ml-3 hidden-sm-and-down task-log-view__status_part">
@@ -71,7 +71,10 @@
             :color="verbose ? 'primary' : undefined" @click="verbose = !verbose">
             <v-icon small>mdi-format-list-bulleted</v-icon>
           </v-btn>
-          <small>{{ visible.length }}/{{ output.length }}</small>
+          <small role="status">{{ visible.length }}/{{ output.length }}</small>
+          <v-btn v-if="issues || search" small text @click="issues = false; search = ''">
+            {{ $t('ops.clear') }}
+          </v-btn>
         </template>
       </div>
       <v-dialog v-model="summary" max-width="790" scrollable>

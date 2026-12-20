@@ -9,6 +9,6 @@ type ScriptRecord struct {
 type ScriptStore interface {
 	ClaimScript(project, task int, now int64) (bool, error)
 	SaveScriptRecord(project, task int, record ScriptRecord, expires int64) error
-	ScriptRecords(project, task int, now int64) ([]ScriptRecord, error)
+	ScriptRecords(project, task int, now int64, seen ...int) ([]ScriptRecord, error)
 	DeleteExpiredScripts(now int64) error
 }

@@ -1,4 +1,13 @@
 export default {
+  'ops.menu': 'Open navigation',
+  'ops.starting': 'Starting',
+  'ops.operator': 'Operator',
+  'ops.started': 'Started',
+  'ops.clear': 'Clear filters',
+  'batch.state.rejected': 'Rejected',
+  'batch.state.confirmed': 'Confirmed',
+  'batch.state.waiting_confirmation': 'Awaiting confirmation',
+  'batch.uncertain': 'Some hosts have no confirmed result. Check the task log and host audit before running the script again.',
   'batch.setup': 'Show or hide skipped Galaxy setup messages',
   'batch.state.waiting': 'Queued',
   'batch.state.starting': 'Verifying',

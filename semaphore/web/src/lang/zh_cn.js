@@ -1,4 +1,13 @@
 export default {
+  'ops.menu': '打开导航',
+  'ops.starting': '启动中',
+  'ops.operator': '执行人',
+  'ops.started': '开始时间',
+  'ops.clear': '重置筛选',
+  'batch.state.rejected': '已拒绝',
+  'batch.state.confirmed': '已确认',
+  'batch.state.waiting_confirmation': '等待确认',
+  'batch.uncertain': '部分主机没有返回结果，无法确定脚本是否执行。请先检查任务日志和主机审计，再决定是否重试。',
   'batch.setup': '显示或隐藏跳过的 Galaxy 安装提示',
   'batch.state.waiting': '排队中',
   'batch.state.starting': '正在核验',

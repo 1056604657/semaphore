@@ -1,13 +1,10 @@
 <template>
-  <div class="batch-page">
-    <v-toolbar flat>
-      <v-app-bar-nav-icon @click="drawer" />
-      <v-toolbar-title>{{ tr('title') }}</v-toolbar-title>
-      <v-spacer />
+  <div class="ops-page batch-page">
+    <OpsPageHeader icon="mdi-console-line" :title="tr('title')">
       <v-btn text :to="'/project/' + projectId + '/history'">
         <v-icon small left>mdi-history</v-icon>{{ tr('history') }}
       </v-btn>
-    </v-toolbar>
+    </OpsPageHeader>
     <main>
       <v-progress-linear indeterminate v-if="!scope" />
       <v-alert v-if="error" type="error" outlined>{{ tr(error) }}</v-alert>
@@ -96,6 +93,7 @@
   </div>
 </template>
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import axios from 'axios';
 import { codemirror } from 'vue-codemirror';
 import 'codemirror/lib/codemirror.css';
@@ -105,7 +103,6 @@ import 'codemirror/addon/search/search';
 import 'codemirror/addon/search/searchcursor';
 import 'codemirror/addon/dialog/dialog';
 import 'codemirror/addon/dialog/dialog.css';
-import EventBus from '@/event-bus';
 import CloudTargets from '@/components/CloudTargets.vue';
 import ScriptResults from '@/components/ScriptResults.vue';
 
@@ -113,7 +110,9 @@ const empty = () => ({
   targets: [], body: '#!/bin/bash\n', name: '', timeout: 300, concurrency: 10, continue_on_error: false,
 });
 export default {
-  components: { CloudTargets, codemirror, ScriptResults },
+  components: {
+    OpsPageHeader, CloudTargets, codemirror, ScriptResults,
+  },
   props: { projectId: Number },
   data() {
     return {
@@ -171,7 +170,6 @@ export default {
   beforeDestroy() { this.sequence += 1; clearTimeout(this.timer); },
   methods: {
     tr(k) { return this.$t(`batch.${k}`); },
-    drawer() { EventBus.$emit('i-show-drawer'); },
     hostText(h) { return `${h.hostname} · ${h.ip}`; },
     async init() {
       const url = this.url;
@@ -224,7 +222,8 @@ export default {
         if (this.url !== url) return;
         this.trialId = this.trial ? data.id : null;
         this.previousConcurrency = this.form.concurrency;
-        this.remaining = this.trial ? this.form.targets.filter((h) => h !== this.choice) : [];
+        this.remaining = this.trial ? this.form.targets.filter((h) => h.ip !== this.choice.ip) : [];
+        if (this.trial) this.form.targets = this.remaining;
         this.$router.push({ path: this.$route.path, query: { run: data.id } });
       } catch (e) {
         const status = e.response?.status;
@@ -248,19 +247,32 @@ export default {
       this.sequence += 1;
       clearTimeout(this.timer);
       if (!this.runId || !this.scope?.enabled) return;
-      if (!/^[1-9]\d*$/.test(this.runId)) { this.error = 'unavailable'; return; }
+      if (typeof this.runId !== 'string' || !/^[1-9]\d*$/.test(this.runId)) { this.error = 'unavailable'; return; }
       this.poll(this.sequence);
     },
     async poll(sequence) {
       try {
-        const { data } = await axios.get(`${this.url}/${this.runId}`);
+        const previous = this.result;
+        const seen = (previous?.outputs || []).map((r) => r.index).join(',');
+        const { data } = await axios.get(`${this.url}/${this.runId}`, {
+          params: previous ? { seen } : {},
+        });
         if (this.sequence !== sequence) return;
-        this.result = data;
+        // Older servers always return a complete response, including the request.
+        this.result = data.request ? data : {
+          ...previous,
+          ...data,
+          outputs: [...(previous.outputs || []), ...(data.outputs || [])],
+        };
         this.error = '';
         if (!data.done) this.timer = setTimeout(() => this.poll(sequence), 2000);
       } catch (e) {
         if (this.sequence !== sequence) return;
-        if (e.response?.status === 404) { this.error = 'unavailable'; return; }
+        if ([401, 403, 404].includes(e.response?.status)) {
+          this.result = null;
+          this.error = 'unavailable';
+          return;
+        }
         this.error = 'error';
         this.timer = setTimeout(() => this.poll(sequence), 5000);
       }
@@ -274,7 +286,7 @@ export default {
   .theme--dark & {
     --edge: #384357; --quiet: #acbcd2; --shade: #263c61; --accent: #9bbaff;
   }
-  main { max-width: 1500px; margin: auto; padding: 22px 3%; }
+
   small { font-size: 13px; color: var(--quiet); }
   .v-btn { text-transform: none; letter-spacing: 0; border-radius: 8px; }
   .batch-work {

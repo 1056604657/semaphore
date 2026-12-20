@@ -1,13 +1,11 @@
 <template>
-  <div class="audit" :class="{ night: $vuetify.theme.dark }">
-    <v-toolbar flat>
-      <v-app-bar-nav-icon @click="drawer" />
-      <v-toolbar-title>{{ tr('title') }}</v-toolbar-title>
-      <v-spacer />
-      <v-btn icon :title="$t('assets.read')" :disabled="busy" @click="fetchPage(page)">
+  <div class="ops-page audit" :class="{ night: $vuetify.theme.dark }">
+    <OpsPageHeader icon="mdi-clipboard-text-search-outline" :title="tr('title')">
+      <v-btn icon :aria-label="$t('assets.read')" :title="$t('assets.read')"
+        :disabled="busy" @click="fetchPage(page)">
         <v-icon>mdi-refresh</v-icon>
       </v-btn>
-    </v-toolbar>
+    </OpsPageHeader>
     <main>
       <p>{{ tr('intro') }}</p>
       <form @submit.prevent="apply">
@@ -127,10 +125,11 @@
 </template>
 
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import axios from 'axios';
-import EventBus from '@/event-bus';
 
 export default {
+  components: { OpsPageHeader },
   props: { projectId: Number },
   data() {
     return {
@@ -178,7 +177,6 @@ export default {
     instance: 'init',
   },
   methods: {
-    drawer() { EventBus.$emit('i-show-drawer'); },
     tr(key, params) { return this.$t(`hostAudit.${key}`, params); },
     actor(h) { return h.actor || (h.user_id ? `#${h.user_id}` : this.tr('system')); },
     stamp(ms, short = false) {
@@ -300,8 +298,9 @@ export default {
   }
 }
 .audit {
-  min-height:100vh; background:var(--base); font-size:14px;
-  main { max-width:1600px; margin:auto; padding:24px 3%; }
+  background:var(--ops-canvas);
+  font-size:14px;
+
   p, footer { color:var(--muted); }
   form {
     display:grid; align-items:center; grid-template-columns: minmax(220px,1fr) 120px
@@ -333,7 +332,6 @@ export default {
     form > :first-child { grid-column:span 3; }
   }
   @media(max-width:720px) {
-    main { padding:16px 12px; }
     form { grid-template-columns:repeat(2,minmax(0,1fr)); }
     form > :first-child, form > :nth-child(2) { grid-column:1/-1; }
   }

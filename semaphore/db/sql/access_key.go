@@ -20,7 +20,7 @@ func (d *SqlDb) GetAccessKeyRefs(projectID int, keyID int) (refs db.ObjectReferr
 	if err != nil {
 		return
 	}
-	cloud, err := d.bccKeyRefs(projectID, keyID)
+	cloud, err := d.GetBCCKeyRefs(projectID, keyID)
 	if err != nil {
 		return
 	}
@@ -30,7 +30,7 @@ func (d *SqlDb) GetAccessKeyRefs(projectID int, keyID int) (refs db.ObjectReferr
 
 // A BCC account key is referenced inside the inventory JSON, outside of the
 // standard SSH and become foreign keys. Only scan BCC inventories in this project.
-func (d *SqlDb) bccKeyRefs(projectID, keyID int) ([]db.ObjectReferrer, error) {
+func (d *SqlDb) GetBCCKeyRefs(projectID, keyID int) ([]db.ObjectReferrer, error) {
 	inventories, err := d.GetInventories(projectID, db.RetrieveQueryParams{}, []db.InventoryType{db.InventoryBCC})
 	if err != nil {
 		return nil, err
@@ -112,6 +112,15 @@ func (d *SqlDb) UpdateAccessKey(key db.AccessKey) error {
 	// type of its credential when it is stored. Without this the change is
 	// accepted and the mapping fails when a task runs, far from the edit.
 	if key.OverrideSecret && key.ProjectID != nil {
+		if key.Type != db.AccessKeyLoginPassword || key.SourceStorageType != nil {
+			refs, refErr := d.GetBCCKeyRefs(*key.ProjectID, key.ID)
+			if refErr != nil {
+				return refErr
+			}
+			if len(refs) != 0 {
+				return common_errors.NewValidationError("BCC requires a local login/password credential")
+			}
+		}
 		if err = d.verifyHostConfigsAcceptKey(key); err != nil {
 			return err
 		}
@@ -208,7 +217,7 @@ func (d *SqlDb) CreateAccessKey(key db.AccessKey) (newKey db.AccessKey, err erro
 }
 
 func (d *SqlDb) DeleteAccessKey(projectID int, accessKeyID int) error {
-	refs, err := d.bccKeyRefs(projectID, accessKeyID)
+	refs, err := d.GetBCCKeyRefs(projectID, accessKeyID)
 	if err != nil {
 		return err
 	}

@@ -305,6 +305,7 @@ func (m *mockAccessKeyRepo) GetAccessKey(_ int, keyID int) (db.AccessKey, error)
 	}
 	return db.AccessKey{}, db.ErrNotFound
 }
+func (m *mockAccessKeyRepo) GetBCCKeyRefs(int, int) ([]db.ObjectReferrer, error) { return nil, nil }
 func (m *mockAccessKeyRepo) GetAccessKeyRefs(int, int) (db.ObjectReferrers, error) {
 	return db.ObjectReferrers{}, nil
 }

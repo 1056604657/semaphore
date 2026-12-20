@@ -63,11 +63,17 @@ func (t *LocalExecutor) startAssetCapture() func() {
 	path := t.ansibleCallbackPlugins(t.preparedEnv, dir)
 	env := make([]string, 0, len(t.preparedEnv)+2)
 	for _, v := range t.preparedEnv {
-		if !strings.HasPrefix(v, ansibleCallbackPluginsEnv+"=") && !strings.HasPrefix(v, "SEMAPHORE_ASSET_DIR=") {
+		if !strings.HasPrefix(v, ansibleCallbackPluginsEnv+"=") && !strings.HasPrefix(v, "SEMAPHORE_ASSET_DIR=") &&
+			!strings.HasPrefix(v, "SEMAPHORE_RPM_DIR=") {
 			env = append(env, v)
 		}
 	}
 	t.preparedEnv = append(env, ansibleCallbackPluginsEnv+"="+path, "SEMAPHORE_ASSET_DIR="+dir)
+	rpmDir := ""
+	if t.assetCapture != nil && t.assetCapture.save != nil {
+		rpmDir = dir
+	}
+	t.preparedEnv = append(t.preparedEnv, "SEMAPHORE_RPM_DIR="+rpmDir)
 	return func() {
 		defer os.RemoveAll(dir)
 		if t.hostAudit != nil {
@@ -88,6 +94,16 @@ func (t *LocalExecutor) startAssetCapture() func() {
 			if err != nil {
 				t.Log("Invalid asset observation skipped")
 				continue
+			}
+			if o.SSH == "reachable" && o.Facts != nil {
+				pkgs, readErr := readRPM(dir, h.Hostname)
+				switch {
+				case readErr == nil:
+					o.Packages = pkgs
+				case !os.IsNotExist(readErr):
+					o.Packages = nil
+					t.Log("Invalid RPM inventory. Recollect packages before reviewing advisories.")
+				}
 			}
 			data[h.Hostname] = o
 		}

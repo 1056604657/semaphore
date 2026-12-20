@@ -92,6 +92,7 @@ func (m *mockAccessKeyManager) UpdateAccessKey(key db.AccessKey) error {
 func (m *mockAccessKeyManager) GetAccessKey(projectID int, accessKeyID int) (db.AccessKey, error) {
 	return db.AccessKey{}, nil
 }
+func (m *mockAccessKeyManager) GetBCCKeyRefs(int, int) ([]db.ObjectReferrer, error) { return nil, nil }
 func (m *mockAccessKeyManager) GetAccessKeyRefs(projectID int, accessKeyID int) (db.ObjectReferrers, error) {
 	return db.ObjectReferrers{}, nil
 }

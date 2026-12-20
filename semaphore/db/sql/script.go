@@ -1,15 +1,29 @@
 package sql
 
-import "github.com/semaphoreui/semaphore/db"
+import (
+	"strings"
+
+	"github.com/semaphoreui/semaphore/db"
+)
 
 func (d *SqlDb) SaveScriptRecord(project, task int, record db.ScriptRecord, expires int64) error {
 	_, err := d.exec("insert into project__script_record (project_id,task_id,slot,expires_at_ms,ciphertext) values (?,?,?,?,?)", project, task, record.Slot, expires, record.Ciphertext)
 	return err
 }
 
-func (d *SqlDb) ScriptRecords(project, task int, now int64) ([]db.ScriptRecord, error) {
+func (d *SqlDb) ScriptRecords(project, task int, now int64, seen ...int) ([]db.ScriptRecord, error) {
 	var records []db.ScriptRecord
-	_, err := d.selectAll(&records, "select slot,ciphertext from project__script_record where project_id=? and task_id=? and expires_at_ms>? order by slot", project, task, now)
+	// Workers finish out of order. Skip only immutable results already delivered,
+	// and always load slot zero to verify the submission and owner.
+	query := "select slot,ciphertext from project__script_record where project_id=? and task_id=? and expires_at_ms>?"
+	args := []any{project, task, now}
+	if len(seen) > 0 {
+		query += " and (slot=0 or slot not in (?" + strings.Repeat(",?", len(seen)-1) + "))"
+		for _, slot := range seen {
+			args = append(args, slot)
+		}
+	}
+	_, err := d.selectAll(&records, query+" order by slot", args...)
 	return records, err
 }
 

@@ -1,18 +1,24 @@
 import { expect } from 'chai';
-import { shallowMount } from '@vue/test-utils';
+import en from '@/lang/en';
+import zh from '@/lang/zh_cn';
+import { shallowMount, createLocalVue } from '@vue/test-utils';
 import TaskStatus from '@/components/TaskStatus.vue';
 
-function vm(status) {
-  return shallowMount(TaskStatus, { propsData: { status } }).vm;
+function vm(status, lang = en) {
+  return shallowMount(TaskStatus, {
+    localVue: createLocalVue(),
+    propsData: { status },
+    mocks: { $t: (key) => lang[key] },
+  }).vm;
 }
 
 describe('TaskStatus.vue', () => {
   const tests = [
     {
-      status: 'waiting', icon: 'mdi-alarm', title: 'Waiting', color: '',
+      status: 'waiting', icon: 'mdi-alarm', title: 'Queued', color: '',
     },
     {
-      status: 'starting', icon: 'mdi-play-circle', title: 'Starting...', color: 'warning',
+      status: 'starting', icon: 'mdi-play-circle', title: 'Starting', color: 'warning',
     },
     {
       status: 'running', icon: '', title: 'Running', color: 'primary',
@@ -24,7 +30,7 @@ describe('TaskStatus.vue', () => {
       status: 'error', icon: 'mdi-information', title: 'Failed', color: 'error',
     },
     {
-      status: 'stopping', icon: 'mdi-stop-circle', title: 'Stopping...', color: '',
+      status: 'stopping', icon: 'mdi-stop-circle', title: 'Stopping', color: '',
     },
     {
       status: 'stopped', icon: 'mdi-stop-circle', title: 'Stopped', color: '',
@@ -33,7 +39,13 @@ describe('TaskStatus.vue', () => {
       status: 'confirmed', icon: 'mdi-check-circle', title: 'Confirmed', color: 'warning',
     },
     {
-      status: 'waiting_confirmation', icon: 'mdi-pause-circle', title: 'Waiting confirmation', color: 'warning',
+      status: 'waiting_confirmation',
+      icon: 'mdi-pause-circle',
+      title: 'Awaiting confirmation',
+      color: 'warning',
+    },
+    {
+      status: 'rejected', icon: 'mdi-information', title: 'Rejected', color: 'error',
     },
   ];
 
@@ -45,13 +57,14 @@ describe('TaskStatus.vue', () => {
       expect(v.getStatusIcon(status)).to.equal(icon);
       expect(v.humanizeStatus(status)).to.equal(title);
       expect(v.getStatusColor(status)).to.equal(color);
+      expect(vm(status, zh).humanizeStatus(status)).to.match(/[一-龥]/);
     });
   });
 
-  it('throws for an unknown status', () => {
-    const v = vm('success');
-    expect(() => v.getStatusIcon('bogus')).to.throw('Unknown task status bogus');
-    expect(() => v.humanizeStatus('bogus')).to.throw('Unknown task status bogus');
-    expect(() => v.getStatusColor('bogus')).to.throw('Unknown task status bogus');
+  it('keeps the log readable for an unfamiliar status', () => {
+    const v = vm('bogus');
+    expect(v.getStatusIcon('bogus')).to.equal('mdi-help-circle-outline');
+    expect(v.humanizeStatus('bogus')).to.equal('bogus');
+    expect(v.getStatusColor('bogus')).to.equal('');
   });
 });

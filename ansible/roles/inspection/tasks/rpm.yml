@@ -1,0 +1,33 @@
+---
+# Gather all four fields in a single transaction. Never print the package list.
+- name: 读取 RPM 厂商、包名、完整版本和架构
+  tags: [semaphore_asset_packages, semaphore_asset_vendor]
+  ansible.builtin.command:
+    argv:
+      - rpm
+      - -qa
+      - --queryformat
+      - '%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\t%{VENDOR}\n'
+  register: inspection_rpm
+  no_log: true
+  changed_when: false
+  check_mode: false
+  failed_when: inspection_rpm.rc != 0 or inspection_rpm.stdout_lines | length == 0
+
+# Ansible censors no_log results before notifying callbacks. Export only this
+# manifest, only into the private directory of the current BCC inspection.
+- name: 将软件包清单交给本次巡检的控制端
+  tags: [semaphore_asset_packages, semaphore_asset_vendor]
+  ansible.builtin.copy:
+    content: "{{ inspection_rpm.stdout }}"
+    dest: "{{ lookup('ansible.builtin.env', 'SEMAPHORE_RPM_DIR') }}/{{ inventory_hostname | hash('sha256') }}.rpm.tsv"
+    mode: "0600"
+  when: lookup('ansible.builtin.env', 'SEMAPHORE_RPM_DIR') | length > 0
+  delegate_to: localhost
+  vars:
+    ansible_connection: local
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  become: false
+  no_log: true
+  changed_when: false
+  check_mode: false

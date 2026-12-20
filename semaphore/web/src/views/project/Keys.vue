@@ -1,5 +1,5 @@
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <div v-if="items != null">
+  <div v-if="items != null" class="ops-page">
     <EditDialog
       v-model="editDialog"
       :save-button-text="itemId === 'new' ? $t('create') : $t('save')"
@@ -66,21 +66,17 @@
       @yes="deleteItem(itemId)"
     />
 
-    <v-toolbar flat >
-      <v-app-bar-nav-icon @click="showDrawer()"></v-app-bar-nav-icon>
-      <v-toolbar-title>{{ $t('keyStore') }}</v-toolbar-title>
-      <v-spacer></v-spacer>
+    <OpsPageHeader icon="mdi-key-outline" :title="$t('keyStore')">
       <v-btn
         color="primary"
         @click="editItem('new')"
         v-if="can(USER_PERMISSIONS.manageProjectResources)"
       ><v-icon left>mdi-plus</v-icon>{{ $t('newKey') }}</v-btn>
-    </v-toolbar>
+    </OpsPageHeader>
 
     <KeyStoreMenu v-if="isPro" :project-id="projectId" />
-    <v-divider v-else />
 
-    <div class="credentials">
+    <main class="credentials">
       <div class="summary">
         <button
           v-for="stat in summary"
@@ -169,7 +165,7 @@
           </template>
         </v-data-table>
       </v-card>
-    </div>
+    </main>
 
     <v-dialog :value="!!selectedKey" @input="closeDetails" max-width="580" scrollable>
       <v-card v-if="selectedKey">
@@ -222,6 +218,7 @@
   </div>
 </template>
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import dayjs from 'dayjs';
 import ObjectRefsView from '@/components/ObjectRefsView.vue';
 import { matchesCredential, reminderDays, rotationStatus } from '@/lib/credentialRotation';
@@ -233,6 +230,7 @@ import CopyClipboardButton from '@/components/CopyClipboardButton.vue';
 
 export default {
   components: {
+    OpsPageHeader,
     ObjectRefsView,
     CopyClipboardButton,
     KeyStoreMenu,
@@ -431,10 +429,15 @@ export default {
 </script>
 
 <style scoped>
-.credentials {
-  max-width: 1380px;
-  margin: 24px auto;
-  padding: 0 24px;
+.credentials .metric, .credentials .panel {
+  background: var(--ops-surface);
+  color: var(--ops-ink);
+  border-color: var(--ops-edge);
+}
+.credentials .metric.selected {
+  background: var(--ops-tint);
+  border-color: var(--ops-accent);
+  color: var(--ops-accent);
 }
 .summary, .filters {
   display: grid;
@@ -483,9 +486,33 @@ export default {
 @media (max-width: 1060px) {
   .summary, .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filters > :first-child { grid-column: span 2; }
-  .credentials { padding: 0 12px; }
   .metric { padding: 10px; gap: 4px 8px; }
   .filters { gap: 12px; }
   .purpose { max-width: 180px; }
+}
+@media (max-width: 599px) {
+  .filters { grid-template-columns: minmax(0, 1fr) 42px; padding: 14px 10px; }
+  .filters > :nth-child(2) { grid-column: 1 / -1; }
+  .filters .v-input { min-width: 0; }
+  .credentials ::v-deep .v-data-table__wrapper > table,
+  .credentials ::v-deep .v-data-table__wrapper :is(thead, tbody, tr, th) {
+    display: block;
+    width: 100% !important;
+  }
+  .credentials ::v-deep .v-data-table__wrapper .v-data-table__mobile-row {
+    display: flex;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    white-space: normal;
+    padding: 6px 0;
+    height: auto;
+  }
+  .credentials ::v-deep .v-data-table__mobile-row__cell {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .key-cell, .rotation { padding: 4px 0; }
+  .credentials ::v-deep .v-data-footer { margin-inline: 0; justify-content: center; }
 }
 </style>

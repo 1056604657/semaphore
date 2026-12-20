@@ -68,7 +68,9 @@ func (s *sealed) SaveScriptRecord(_, _ int, item db.ScriptRecord, _ int64) error
 	s.rows = append(s.rows, item)
 	return nil
 }
-func (s *sealed) ScriptRecords(_, _ int, _ int64) ([]db.ScriptRecord, error) { return s.rows, nil }
+func (s *sealed) ScriptRecords(_, _ int, _ int64, _ ...int) ([]db.ScriptRecord, error) {
+	return s.rows, nil
+}
 
 func TestProtectedResults(t *testing.T) {
 	old := util.Config
@@ -97,4 +99,49 @@ func TestProtectedResults(t *testing.T) {
 	task.Params[Marker] = "changed"
 	_, _, err = Read(store, task)
 	require.Error(t, err)
+}
+
+type scopeStore struct {
+	db.Store
+	template  db.Template
+	inventory db.Inventory
+}
+
+func (s scopeStore) GetUser(id int) (db.User, error)             { return db.User{ID: id, Admin: true}, nil }
+func (s scopeStore) GetTemplate(_, _ int) (db.Template, error)   { return s.template, nil }
+func (s scopeStore) GetInventory(_, _ int) (db.Inventory, error) { return s.inventory, nil }
+
+func TestScriptScopeRequiresLiveGrantAndFixedResources(t *testing.T) {
+	old := util.Config
+	t.Cleanup(func() { util.Config = old })
+	util.Config = &util.ConfigType{AccessKeyEncryption: base64.StdEncoding.EncodeToString(make([]byte, 32))}
+	const grants = `[{"project_id":2,"template_id":3,"inventory_id":4,"ssh_key_id":5,"user_ids":[6]}]`
+	t.Setenv("SEMAPHORE_SCRIPT_GRANTS", grants)
+	s := scopeStore{
+		template:  db.Template{ID: 3, ProjectID: 2, App: db.AppAnsible, Type: db.TemplateTask, InventoryID: new(4), TaskParams: db.MapStringAnyField{"allow_override_limit": true}},
+		inventory: db.Inventory{ID: 4, ProjectID: 2, Type: db.InventoryBCC, SSHKeyID: new(5)},
+	}
+	grant, ok := Scope(s, 2, 6)
+	require.True(t, ok)
+	assert.Empty(t, grant.Users)
+	_, ok = Scope(s, 2, 7)
+	assert.False(t, ok)
+	_, ok = Scope(s, 7, 6)
+	assert.False(t, ok)
+	for name, change := range map[string]func(*scopeStore){
+		"different key":     func(s *scopeStore) { s.inventory.SSHKeyID = new(8) },
+		"become":            func(s *scopeStore) { s.inventory.BecomeKeyID = new(8) },
+		"changed inventory": func(s *scopeStore) { s.template.InventoryID = new(8) },
+		"override":          func(s *scopeStore) { s.template.AllowOverrideArgsInTask = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			copyStore := s
+			change(&copyStore)
+			_, allowed := Scope(copyStore, 2, 6)
+			assert.False(t, allowed)
+		})
+	}
+	t.Setenv("SEMAPHORE_SCRIPT_GRANTS", "[]")
+	_, ok = Scope(s, 2, 6)
+	assert.False(t, ok)
 }

@@ -18,6 +18,12 @@ docker compose ps
 - 定期备份 PostgreSQL 和 semaphore_config 配置卷，单独加密保管 .env 及其中的凭据保护密钥。保留数据库与密钥配套的恢复版本。初始化脚本生成的新密钥不能解密以前保存的凭据。
 - 使用 docker compose stop 停止，docker compose start 启动。数据库卷、配置卷和 .env 均需持久保存。
 
+## 升级到 2.20.26-ops.12
+
+从 ops.11 升级无需新增数据库表。先备份数据库和部署密钥，保留原来的 `SEMAPHORE_ACCESS_KEY_ENCRYPTION`。同步更新 GitLab 中完整的 `roles/inspection`，并重新构建部署。核对生效的镜像标签和仓库提交，各节点保持一致。首次手动采集后请检查资产详情，确保清单关联本次任务，再核对安全公告。
+
+已绑定 BCC 账号的凭据只接受完整的本地登录名和密码。手动更新时将 AK、SK 同时填入对应字段。仅修改负责人、用途或轮换日期时保持「替换密钥」关闭。轮换日期只控制提醒。
+
 ## Rocky 官方公告
 
 本目录的 Compose 默认开启 `SEMAPHORE_ROCKY_FEED=true`。请允许 Semaphore 访问 `https://errata.rockylinux.org`，只请求公共公告分页，不上传内部主机或软件包信息。服务启动后同步最新页，约每 6 小时更新最新页，后台每 2 分钟回补一页历史数据。若禁止定时出站，在 `.env` 设置 `SEMAPHORE_ROCKY_FEED=false` 并重新创建应用容器。手动同步仍需访问公告源。直接运行二进制程序时，只有显式配置为 `true` 才启动后台同步。
@@ -26,7 +32,7 @@ docker compose ps
 
 ## 批量执行 / Run script
 
-从 2.20.26-ops.9 升到 2.20.26-ops.11 前请备份数据库和加密密钥。启动会新增 `project__script_record` 表。功能默认关闭，平台管理员也需要单独授权。首次接入建议只授权一名运维和一个测试清单。
+从 2.20.26-ops.9 升到 2.20.26-ops.12 前请备份数据库和加密密钥。启动会新增 `project__script_record` 表。功能默认关闭，平台管理员也需要单独授权。首次接入建议只授权一名运维和一个测试清单。
 
 1. 在项目内选定一个已经可用的 BCC 连通性模板。它只提供任务归属、清单和执行权限。启用 Limit，固定清单，关闭清单替换和参数覆盖，移除额外 CLI 参数。使用普通 Ansible 模板，清空模板和清单的 Runner Tag。脚本任务使用平台内置的执行逻辑，不读取仓库中的 playbook、调查变量或环境变量。每次运行无需操作 GitLab。
 2. 清单绑定 SSH 私钥，不绑定提权密钥。目标机需安装 Python、Bash 和 GNU timeout，允许 ansible 用户登录。核验主机公钥并填入 `known_hosts`。请先确认 ansible 用户没有免密 sudo、Docker 管理权限或不必要的敏感文件读取权限。平台不请求提权，脚本仍然拥有该账号在系统内的实际权限。控制节点只允许运行可信模板，限制网络和管理员访问。

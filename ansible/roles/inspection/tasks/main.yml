@@ -44,30 +44,12 @@
   failed_when: false
   when: ansible_facts['os_family'] == 'RedHat'
 
-- name: 按需读取完整 RPM 清单，保留 epoch、release 和架构
-  tags: [semaphore_asset_packages]
-  ansible.builtin.package_facts:
-    manager: rpm
+- name: 按需采集 RPM 清单
+  tags: [semaphore_asset_packages, semaphore_asset_vendor]
+  ansible.builtin.include_tasks: rpm.yml
   when:
     - inspection_collect_packages | bool
     - ansible_facts['os_family'] == 'RedHat'
-  no_log: true
-
-- name: 读取 RPM 厂商以区分发行版与第三方软件包
-  tags: [semaphore_asset_vendor]
-  ansible.builtin.command:
-    argv:
-      - rpm
-      - -qa
-      - --queryformat
-      - '%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\t%{VENDOR}\n'
-  when:
-    - inspection_collect_packages | bool
-    - ansible_facts['os_family'] == 'RedHat'
-  no_log: true
-  changed_when: false
-  check_mode: false
-  failed_when: false
 
 - name: 输出逐机巡检摘要
   tags: [semaphore_audit_summary]
@@ -88,4 +70,6 @@
       空闲内存MiB: "{{ ansible_facts['memfree_mb'] }}"
       失败服务: "{{ failed_units.stdout_lines if failed_units.rc | default(1) == 0 else '待核实' }}"
       时间同步: "{{ ntp_state.stdout if ntp_state.rc | default(1) == 0 else '待核实' }}"
-      RPM包名数量: "{{ ansible_facts['packages'] | length if ansible_facts['packages'] is defined else '未采集' }}"
+      RPM包名数量: >-
+        {{ inspection_rpm.stdout_lines | map('split', '\t') | map('first') | unique(case_sensitive=true) | length
+           if inspection_rpm is defined and inspection_rpm.stdout_lines is defined else '未采集' }}

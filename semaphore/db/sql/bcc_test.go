@@ -19,6 +19,14 @@ func TestBCCKeyRefs(t *testing.T) {
 	refs, err := store.GetAccessKeyRefs(project.ID, key.ID)
 	require.NoError(t, err)
 	require.Equal(t, []db.ObjectReferrer{{ID: inv.ID, Name: inv.Name}}, refs.Inventories)
+	key.OverrideSecret = true
+	key.Type = db.AccessKeyString
+	require.Error(t, store.UpdateAccessKey(key))
+	key.Type = db.AccessKeyLoginPassword
+	key.SourceStorageType = new(db.AccessKeySourceStorageEnv)
+	require.Error(t, store.UpdateAccessKey(key))
+	key.SourceStorageType = nil
+	require.NoError(t, store.UpdateAccessKey(key))
 	require.ErrorIs(t, store.DeleteAccessKey(project.ID, key.ID), db.ErrInvalidOperation)
 	require.NoError(t, store.DeleteInventory(project.ID, inv.ID))
 	require.NoError(t, store.DeleteAccessKey(project.ID, key.ID))

@@ -1,13 +1,11 @@
 <template>
-  <div class="assets" :class="{ night: $vuetify.theme.dark }">
-    <v-toolbar flat>
-      <v-app-bar-nav-icon @click="drawer" />
-      <v-toolbar-title>{{ label('title') }}</v-toolbar-title>
-      <v-spacer />
-      <v-btn icon :title="label('read')" :disabled="loading" @click="init">
+  <div class="ops-page assets" :class="{ night: $vuetify.theme.dark }">
+    <OpsPageHeader icon="mdi-server-network" :title="label('title')">
+      <v-btn icon :aria-label="label('read')" :title="label('read')"
+        :disabled="loading" @click="init">
         <v-icon>mdi-refresh</v-icon>
       </v-btn>
-    </v-toolbar>
+    </OpsPageHeader>
     <main>
       <v-alert v-if="error" type="error" outlined>
         {{ label('error') }}
@@ -204,12 +202,13 @@
 </template>
 
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import axios from 'axios';
 import PermissionsCheck from '@/components/PermissionsCheck';
-import EventBus from '@/event-bus';
 import { USER_PERMISSIONS } from '@/lib/constants';
 
 export default {
+  components: { OpsPageHeader },
   mixins: [PermissionsCheck],
   props: { projectId: Number, user: Object },
   data() {
@@ -239,8 +238,12 @@ export default {
     };
   },
   computed: {
-    canScript() { return !!this.inventory && this.scriptInventory === this.inventory; },
-    eligible() { return this.visible.filter((h) => this.state(h) === 'running' && h.ip); },
+    canScript() {
+      return !this.snapshot.demo && !!this.inventory && this.scriptInventory === this.inventory;
+    },
+    eligible() {
+      return this.visible.filter((h) => this.state(h) === 'running' && h.ip && !h.blocked);
+    },
     pagePicked() {
       return !!this.eligible.length && this.eligible.every((h) => this.picked.includes(h.key));
     },
@@ -337,7 +340,6 @@ export default {
     },
   },
   methods: {
-    drawer() { EventBus.$emit('i-show-drawer'); },
     label(key, params) { return this.$t(`assets.${key}`, params); },
     date(value) {
       return value ? new Date(value).toLocaleString(this.$i18n.locale.replace('_', '-'), {
@@ -487,9 +489,8 @@ export default {
   th { background:var(--base); color:var(--muted); font-size:12px; font-weight:600; }
 }
 .assets {
-  min-height:100vh;
-  background:var(--base);
-  main { max-width:1680px; margin:auto; padding:26px 3%; }
+  background:var(--ops-canvas);
+
   header, .source, .sync, .meta, footer { display:flex; align-items:center; gap:14px; }
   header, .meta, footer { justify-content:space-between; }
   .source .v-input { max-width:300px; background:var(--paper); }
@@ -533,19 +534,27 @@ export default {
   .reachable { color:#17a07c; }
   .unreachable { color:#e35b52; }
   footer { padding:12px 16px; }
+  @media(max-width:1200px) {
+    .sync { flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+    .sync > span { flex-basis:100%; order:1; text-align:right; }
+    .source { flex-wrap:wrap; }
+  }
   @media(max-width:1100px) {
     .filters { grid-template-columns:repeat(4,minmax(0,1fr)); }
     .filters > :first-child { grid-column:1/-1; }
     .metrics { gap:6px; button { padding:12px 7px; gap:4px; } }
   }
   @media(max-width:760px) {
-    main { padding:16px 12px; }
+    .sync > span { text-align:left; }
+    .sync .v-btn { flex:auto; padding-inline:10px; }
     header,.meta { align-items:stretch; flex-direction:column; gap:8px; }
     .sync, .source { justify-content:space-between; }
     .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .metrics button:first-child { grid-column:1/-1; grid-template-columns:24px 1fr auto; }
     .metrics strong { grid-column:auto; font-size:22px; }
     .metrics button { grid-template-columns:24px 1fr auto; }
+    .metrics button:not(:first-child) { grid-template-columns:24px 1fr; }
+    .metrics button:not(:first-child) strong { grid-column:2; }
     .filters { grid-template-columns:1fr 1fr; gap:10px; padding:12px; }
     footer { flex-wrap:wrap; justify-content:center; }
   }

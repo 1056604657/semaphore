@@ -206,9 +206,12 @@ func Review(ctx context.Context, store db.Store, project int, a db.RockyAdvisory
 			return r, err
 		}
 		r.Sources += len(cfg.Accounts)
+		stale := snapshot.Synced == nil || snapshot.Synced.After(r.At) || r.At.Sub(*snapshot.Synced) > 24*time.Hour
+		current := make(map[string]bool, len(cfg.Accounts))
 		for _, acc := range cfg.Accounts {
 			source := acc.Name + " / " + acc.Region
-			if snapshot.Synced == nil || r.At.Sub(*snapshot.Synced) > 24*time.Hour || slices.Contains(snapshot.Failed, source) {
+			current[source] = !stale && !slices.Contains(snapshot.Failed, source)
+			if !current[source] {
 				r.Missing = append(r.Missing, inv.Name+" / "+source)
 			}
 		}
@@ -217,7 +220,8 @@ func Review(ctx context.Context, store db.Store, project int, a db.RockyAdvisory
 				return r, err
 			}
 			row := assess(store, inv, key, h, a, fixes, r.At)
-			if snapshot.Synced == nil || r.At.Sub(*snapshot.Synced) > 24*time.Hour {
+			if !current[h.Account+" / "+h.Region] {
+				row.Evidence = []Evidence{}
 				row.State, row.Reason = "review", "staleCloud"
 			}
 			if i, ok := seen[key]; ok {

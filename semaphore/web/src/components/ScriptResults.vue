@@ -21,6 +21,8 @@
       <pre class="preview">{{ result.request.body }}</pre>
     </details>
     <v-progress-linear class="mt-4" height="5" rounded :value="progress" />
+    <v-alert v-if="result.done && entries.some(r => r.status === 'unknown')" class="mt-4"
+      dense text type="warning">{{ tr('uncertain') }}</v-alert>
     <div class="counts">
       <button v-for="key in statuses" :key="key" @click="filter = key; index = null"
         :class="[key, { selected: filter === key }]">

@@ -1,13 +1,11 @@
 <template>
-  <div class="rocky" :class="{night: $vuetify.theme.dark}">
-    <v-toolbar flat>
-      <v-app-bar-nav-icon @click="drawer" />
-      <v-toolbar-title>{{ t('title') }}</v-toolbar-title>
-      <v-spacer />
-      <v-btn icon :title="$t('assets.read')" :disabled="busy" @click="load(page)">
+  <div class="ops-page rocky" :class="{night: $vuetify.theme.dark}">
+    <OpsPageHeader icon="mdi-shield-check-outline" :title="t('title')">
+      <v-btn icon :aria-label="$t('assets.read')" :title="$t('assets.read')"
+        :disabled="busy" @click="load(page)">
         <v-icon>mdi-refresh</v-icon>
       </v-btn>
-    </v-toolbar>
+    </OpsPageHeader>
     <main>
       <header>
         <div>
@@ -225,18 +223,19 @@
 </template>
 
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import axios from 'axios';
 import NewTaskDialog from '@/components/NewTaskDialog.vue';
 import PermissionsCheck from '@/components/PermissionsCheck';
-import EventBus from '@/event-bus';
 import { USER_PERMISSIONS } from '@/lib/constants';
 
 export default {
   mixins: [PermissionsCheck],
-  components: { NewTaskDialog },
+  components: { OpsPageHeader, NewTaskDialog },
   props: { projectId: Number },
   data() {
     return {
+      now: Date.now(),
       templates: [],
       template: null,
       prepareError: false,
@@ -272,7 +271,10 @@ export default {
     manager() { return this.can(USER_PERMISSIONS.manageProjectResources); },
     url() { return `/api/project/${this.projectId}/rocky`; },
     path() { return `${this.url}/${this.item.id}/${this.item.major}`; },
-    stale() { return this.feed.updated && Date.now() - this.feed.updated > 86400000; },
+    stale() {
+      return this.feed.updated && (this.now - this.feed.updated > 86400000
+      || this.feed.updated > this.now + 60000);
+    },
     filtered() { return this.subset(this.group); },
     visible() { return this.filtered.slice((this.resultPage - 1) * 10, this.resultPage * 10); },
   },
@@ -295,10 +297,10 @@ export default {
       },
     },
   },
-  beforeDestroy() { clearTimeout(this.timer); },
+  mounted() { this.clock = setInterval(() => { this.now = Date.now(); }, 60000); },
+  beforeDestroy() { clearInterval(this.clock); clearTimeout(this.timer); },
   methods: {
     t(key, args) { return this.$t(`rocky.${key}`, args); },
-    drawer() { EventBus.$emit('i-show-drawer'); },
     date(value, short) {
       if (!value) return '—';
       const d = new Date(value);
@@ -472,8 +474,7 @@ export default {
   .empty { padding:52px 18px; text-align:center; color:var(--muted); }
 }
 .rocky {
-  min-height:100vh; background:var(--base);
-  main { max-width:1480px; margin:auto; padding:26px 3%; }
+  background:var(--ops-canvas);
   header { display:flex; align-items:center; justify-content:space-between; gap:14px; }
   h2 { font-size:22px; font-weight:600; }
   .actions { display:flex; flex-wrap:wrap; gap:10px; }
@@ -490,7 +491,11 @@ export default {
     header { flex-direction:column; align-items:flex-start; margin-bottom:18px; }
     .tools { grid-template-columns:1fr; padding:12px; }
     .tabs button, td, th { padding:10px; }
-    main { padding:14px 12px; }
+  }
+  @media(max-width:500px) {
+    .tabs { padding:0; gap:0; }
+    .tabs button { flex:1; padding:10px 2px; font-size:13px; }
+    .tabs b { display:block; width:fit-content; margin:5px auto 0; padding:1px 6px; }
   }
 }
 .review {

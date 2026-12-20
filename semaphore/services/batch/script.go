@@ -130,8 +130,8 @@ func Save(store db.ScriptStore, task db.Task, slot int, data any) error {
 	return store.SaveScriptRecord(task.ProjectID, task.ID, db.ScriptRecord{Slot: slot, Ciphertext: ciphertext}, task.Created.Add(7*24*time.Hour).UnixMilli())
 }
 
-func Read(store db.ScriptStore, task db.Task) (s Request, outputs []Output, err error) {
-	records, err := store.ScriptRecords(task.ProjectID, task.ID, time.Now().UnixMilli())
+func Read(store db.ScriptStore, task db.Task, seen ...int) (s Request, outputs []Output, err error) {
+	records, err := store.ScriptRecords(task.ProjectID, task.ID, time.Now().UnixMilli(), seen...)
 	if err != nil {
 		return
 	}

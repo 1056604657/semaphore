@@ -26,7 +26,7 @@ ca=/etc/pki/tls/certs/ca-bundle.crt
 if [[ -f /tmp/lab-ca.crt ]]; then
     ca=/tmp/lab-ca.crt
 fi
-dnf -q -y --setopt=sslcacert="$ca" --setopt=install_weak_deps=False install openssh-server python3 python3-rpm
+dnf -q -y --setopt=sslcacert="$ca" --setopt=install_weak_deps=False install openssh-server python3
 useradd -m ansible
 install -d -m 700 -o ansible -g ansible /home/ansible/.ssh
 install -m 600 -o ansible -g ansible /tmp/ansible.pub /home/ansible/.ssh/authorized_keys
@@ -52,6 +52,7 @@ if ansible-playbook -i "$lab/hosts.yml" playbooks/connectivity.yml > "$lab/empty
     exit 1
 fi
 grep -q '请在 Limit' "$lab/empty.log"
+export SEMAPHORE_RPM_DIR="$lab"
 for play in connectivity inspection; do
     ansible-playbook -i "$lab/hosts.yml" "playbooks/$play.yml" --limit rocky-test \
         -e inspection_collect_packages=true | tee "$lab/$play.log"
@@ -59,3 +60,7 @@ for play in connectivity inspection; do
 done
 grep -Eq '"主版本": "9"' "$lab/inspection.log"
 grep -Eq '"RPM包名数量": [1-9]' "$lab/inspection.log"
+manifest="$lab/$(printf %s rocky-test | sha256sum | cut -d' ' -f1).rpm.tsv"
+test -s "$manifest"
+test "$(stat -c %a "$manifest")" = 600
+awk -F '\t' 'NF != 4 {exit 1}' "$manifest"

@@ -385,6 +385,7 @@ func (o GetAccessKeyOptions) Validate() error {
 // AccessKeyManager handles access key-related operations
 type AccessKeyManager interface {
 	GetAccessKey(projectID int, accessKeyID int) (AccessKey, error)
+	GetBCCKeyRefs(projectID int, accessKeyID int) ([]ObjectReferrer, error)
 	GetAccessKeyRefs(projectID int, accessKeyID int) (ObjectReferrers, error)
 	GetAccessKeys(projectID int, options GetAccessKeyOptions, params RetrieveQueryParams) ([]AccessKey, error)
 	UpdateAccessKey(accessKey AccessKey) error

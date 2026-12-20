@@ -104,6 +104,25 @@ func TestProjectReview(t *testing.T) {
 	require.Len(t, report.Rows, 1)
 	assert.Equal(t, "below", report.Rows[0].State)
 	assert.Equal(t, []string{"Cloud / B / bj"}, report.Missing)
+	for _, syncAt := range []time.Time{now, now.Add(time.Hour), now.Add(-25 * time.Hour)} {
+		snap.Synced = &syncAt
+		snap.Failed = nil
+		if syncAt.Equal(now) {
+			snap.Failed = []string{"A / bj"}
+		}
+		body, err = json.Marshal(snap)
+		require.NoError(t, err)
+		raw, err = d.GetAssetSnapshot(p.ID, inv.ID)
+		require.NoError(t, err)
+		raw.Payload = string(body)
+		require.NoError(t, d.SaveAssetSnapshot(inv, raw, nil, 0))
+		report, err = Review(t.Context(), d, p.ID, a)
+		require.NoError(t, err)
+		require.Len(t, report.Rows, 1)
+		assert.Equal(t, "review", report.Rows[0].State)
+		assert.Equal(t, "staleCloud", report.Rows[0].Reason)
+		assert.Empty(t, report.Rows[0].Evidence)
+	}
 	report, err = Review(t.Context(), d, other.ID, a)
 	require.NoError(t, err)
 	assert.Empty(t, report.Rows)

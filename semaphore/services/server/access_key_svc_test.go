@@ -414,3 +414,38 @@ func TestAccessKeyService_Update_RefusedBeforeSecretIsSerialized(t *testing.T) {
 	assert.ErrorContains(t, err, "host mapping needs an SSH key")
 	assert.False(t, spy.serialized, "the secret must not reach its storage")
 }
+
+type cloudKeyRepo struct{ *mockAccessKeyRepo }
+
+func (m cloudKeyRepo) GetBCCKeyRefs(_, _ int) ([]db.ObjectReferrer, error) {
+	return []db.ObjectReferrer{{ID: 1, Name: "Cloud"}}, nil
+}
+
+func TestCloudKeyReplacement(t *testing.T) {
+	previousConfig := util.Config
+	util.Config = &util.ConfigType{}
+	t.Cleanup(func() { util.Config = previousConfig })
+	key := db.AccessKey{ID: 10, ProjectID: new(2), Name: "Cloud", Type: db.AccessKeyLoginPassword, OverrideSecret: true}
+	repo := cloudKeyRepo{&mockAccessKeyRepo{keys: []db.AccessKey{key}}}
+	writes := 0
+	repo.UpdateAccessKeyFn = func(saved db.AccessKey) error {
+		require.NotNil(t, saved.Secret)
+		writes++
+		return nil
+	}
+	svc := NewAccessKeyService(repo, NewAccessKeyEncryptionService(repo, nil, nil, nil), nil, repo)
+	key.LoginPassword = db.LoginPassword{Login: "lab"}
+	require.Error(t, svc.Update(key))
+	key.LoginPassword = db.LoginPassword{Password: "lab"}
+	require.Error(t, svc.Update(key))
+	key.LoginPassword.Login = "lab"
+	key.SourceStorageType = new(db.AccessKeySourceStorageEnv)
+	require.Error(t, svc.Update(key))
+	key.SourceStorageType = nil
+	key.Type = db.AccessKeyString
+	require.Error(t, svc.Update(key))
+	assert.Zero(t, writes)
+	key.Type = db.AccessKeyLoginPassword
+	require.NoError(t, svc.Update(key))
+	assert.Equal(t, 1, writes)
+}
