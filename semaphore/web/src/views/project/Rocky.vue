@@ -1,5 +1,5 @@
 <template>
-  <div class="ops-page rocky" :class="{night: $vuetify.theme.dark}">
+  <div class="ops-page rocky">
     <OpsPageHeader icon="mdi-shield-check-outline" :title="t('title')">
       <v-btn icon :aria-label="$t('assets.read')" :title="$t('assets.read')"
         :disabled="busy" @click="load(page)">
@@ -103,7 +103,7 @@
     <NewTaskDialog v-model="taskDialog" :template="template" :source-task="rpmTask"
       :project-id="projectId" :can-read="true" :key="projectId" />
     <v-dialog :value="!!item" @input="close" scrollable :max-width="report ? 1120 : 800">
-      <v-card class="review" v-if="item" :class="{night: $vuetify.theme.dark}">
+      <v-card class="review" v-if="item">
         <v-card-title>
           <span :class="['badge',item.severity]">{{ t(item.severity) }}</span>
           <strong>{{ item.id }}</strong><span class="os">Rocky {{ item.major }}</span>
@@ -440,29 +440,24 @@ export default {
 
 <style scoped lang="scss">
 .rocky, .review {
-  --paper:#fff; --base:#f4f7fb; --ink:#192d48; --muted:#60738f; --line:#dfe7f0;
-  --accent:#225ec2; --hover:#ebf3ff;
-  &.night {
-    --paper:#202833; --base:#171e28; --ink:#e4edf9; --muted:#aabed4;
-    --line:#394857; --accent:#94bfff; --hover:#25374f;
-  }
-  background:var(--paper); color:var(--ink); font-size:14px;
-  p { color:var(--muted); margin:7px 0 14px; }
+
+  background:var(--ops-surface); color:var(--ops-ink); font-size:14px;
+  p { color:var(--ops-muted); margin:7px 0 14px; }
   .mono, .cves span { font:13px ui-monospace, monospace; }
-  small { display:block; font-size:13px; color:var(--muted); margin-top:3px; }
+  small { display:block; font-size:13px; color:var(--ops-muted); margin-top:3px; }
   .scroll { overflow:auto; }
   table { width:100%; border-collapse:collapse; font-size:14px; text-align:left; }
-  td, th { white-space:nowrap; padding:13px 16px; border-bottom:1px solid var(--line); }
-  th { background:var(--base); font-size:12px; color:var(--muted); font-weight:600; }
+  td, th { white-space:nowrap; padding:13px 16px; border-bottom:1px solid var(--ops-edge); }
+  th { background:var(--ops-canvas); font-size:12px; color:var(--ops-muted); font-weight:600; }
   .tabs { display:flex; overflow:auto; gap:4px; padding:0 10px; }
   .tabs button {
-    padding:14px; border-bottom:3px solid transparent; white-space:nowrap; color:var(--muted);
-    &:hover { color:var(--accent); }
-    &.active { color:var(--accent); border-color:var(--accent); font-weight:600; }
+    padding:14px; border-bottom:3px solid transparent; white-space:nowrap; color:var(--ops-muted);
+    &:hover { color:var(--ops-accent); }
+    &.active { color:var(--ops-accent); border-color:var(--ops-accent); font-weight:600; }
   }
   .tabs b, .mono b, .os, .badge, .cves span {
-    background:var(--base); border-radius:6px; padding:4px 8px; font-size:12px;
-    color:var(--muted); letter-spacing:0; line-height:1.5;
+    background:var(--ops-canvas); border-radius:6px; padding:4px 8px; font-size:12px;
+    color:var(--ops-muted); letter-spacing:0; line-height:1.5;
   }
   .os { font-weight:600; }
   .badge {
@@ -471,21 +466,21 @@ export default {
     &.important, &.review, &.reboot { color:#975012; background:#ffefd5; }
     &.fixed { color:#067155; background:#d8f6ec; }
   }
-  .empty { padding:52px 18px; text-align:center; color:var(--muted); }
+  .empty { padding:52px 18px; text-align:center; color:var(--ops-muted); }
 }
 .rocky {
   background:var(--ops-canvas);
   header { display:flex; align-items:center; justify-content:space-between; gap:14px; }
   h2 { font-size:22px; font-weight:600; }
   .actions { display:flex; flex-wrap:wrap; gap:10px; }
-  .source { display:flex; align-items:center; gap:10px; color:var(--muted);
+  .source { display:flex; align-items:center; gap:10px; color:var(--ops-muted);
     font-size:13px; margin:2px 0 22px; flex-wrap:wrap; }
-  section { background:var(--paper); border:1px solid var(--line); border-radius:12px;
+  section { background:var(--ops-surface); border:1px solid var(--ops-edge); border-radius:12px;
     overflow:hidden; }
   .tools { padding:18px 20px 4px; display:grid; grid-template-columns:1fr 210px; gap:14px; }
   .tools .v-input { min-width:0; font-size:14px; }
-  tbody tr { cursor:pointer; &:hover { background:var(--hover); } }
-  td button { color:var(--accent); font-weight:600; }
+  tbody tr { cursor:pointer; &:hover { background:var(--ops-tint); } }
+  td button { color:var(--ops-accent); font-weight:600; }
   td small { white-space:normal; min-width:215px; max-width:420px; }
   @media(max-width:1140px) {
     header { flex-direction:column; align-items:flex-start; margin-bottom:18px; }
@@ -500,16 +495,16 @@ export default {
 }
 .review {
   .v-card__title, .line { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
-  .v-card__text { color:var(--ink); }
-  .v-card__actions { padding:14px 24px; border-top:1px solid var(--line); flex-wrap:wrap; }
+  .v-card__text { color:var(--ops-ink); }
+  .v-card__actions { padding:14px 24px; border-top:1px solid var(--ops-edge); flex-wrap:wrap; }
   .cves { display:flex; flex-wrap:wrap; gap:6px; margin:16px 0; max-height:94px; overflow:auto; }
-  .fixes { max-height:180px; border:1px solid var(--line); margin-top:12px; border-radius:8px; }
-  .hint { background:var(--hover); padding:14px; border-radius:8px; margin:18px 0 0;
+  .fixes { max-height:180px; border:1px solid var(--ops-edge); margin-top:12px; border-radius:8px; }
+  .hint { background:var(--ops-tint); padding:14px; border-radius:8px; margin:18px 0 0;
     overflow-wrap:anywhere; line-height:1.7; }
-  .evidence { background:var(--base); font-size:13px; white-space:normal; }
-  summary { cursor:pointer; color:var(--accent); }
+  .evidence { background:var(--ops-canvas); font-size:13px; white-space:normal; }
+  summary { cursor:pointer; color:var(--ops-accent); }
   .pkg { display:grid; grid-template-columns:1fr 1.3fr 1.3fr 1fr; gap:8px; padding:6px 0;
-    overflow-wrap:anywhere; border-top:1px solid var(--line); }
+    overflow-wrap:anywhere; border-top:1px solid var(--ops-edge); }
   td, th { padding:10px; }
   @media(max-width:680px) {
     .v-card__actions { padding:8px; gap:8px; }

@@ -5,7 +5,7 @@
       color="primary darken-2"
     ></v-progress-linear>
   </div>
-  <div v-else>
+  <div class="ops-page ops-list" v-else>
     <v-dialog
       v-model="editViewsDialog"
       :max-width="400"
@@ -47,13 +47,7 @@
       :can-read="can(USER_PERMISSIONS.readProject)"
     />
 
-    <v-toolbar flat>
-      <v-app-bar-nav-icon @click="showDrawer()"></v-app-bar-nav-icon>
-      <v-toolbar-title>
-        {{ $t('taskTemplates2') }}
-      </v-toolbar-title>
-      <v-spacer></v-spacer>
-
+    <OpsPageHeader icon="mdi-play-box-multiple-outline" :title="$t('taskTemplates2')">
       <v-menu
         offset-y
       >
@@ -106,7 +100,7 @@
       <v-btn icon @click="settingsSheet = true">
         <v-icon>mdi-cog</v-icon>
       </v-btn>
-    </v-toolbar>
+    </OpsPageHeader>
 
     <v-tabs show-arrows class="pl-4" v-model="viewTab">
 
@@ -268,6 +262,7 @@
 }
 </style>
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import ItemListPageBase from '@/components/ItemListPageBase';
 import TaskLink from '@/components/TaskLink.vue';
 import axios from 'axios';
@@ -285,6 +280,7 @@ import AppsMixin from '@/components/AppsMixin';
 
 export default {
   components: {
+    OpsPageHeader,
     EditTemplateDialog,
     TableSettingsSheet,
     TaskStatus,

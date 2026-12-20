@@ -1,9 +1,6 @@
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <div v-if="items">
-    <v-toolbar flat>
-      <v-app-bar-nav-icon @click="showDrawer()"></v-app-bar-nav-icon>
-      <v-toolbar-title>{{ $t('dashboard') }}</v-toolbar-title>
-    </v-toolbar>
+  <div class="ops-page ops-list" v-if="items">
+    <OpsPageHeader icon="mdi-view-dashboard-outline" :title="$t('dashboard')" />
 
     <DashboardMenu
       :project-id="projectId"
@@ -15,9 +12,8 @@
     <v-data-table
       :headers="headers"
       :items="items"
-      class="mt-4 CenterToScreen"
+      class="mt-4"
       :footer-props="{ itemsPerPageOptions: [20] }"
-      style="max-width: calc(var(--breakpoint-lg) - var(--nav-drawer-width)); margin: auto;"
     >
       <template v-slot:item.created="{ item }">
         {{ item.created | formatDate }}
@@ -26,11 +22,12 @@
   </div>
 </template>
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import ItemListPageBase from '@/components/ItemListPageBase';
 import DashboardMenu from '@/components/DashboardMenu.vue';
 
 export default {
-  components: { DashboardMenu },
+  components: { OpsPageHeader, DashboardMenu },
 
   mixins: [ItemListPageBase],
 

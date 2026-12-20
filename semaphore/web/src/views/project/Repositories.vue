@@ -1,5 +1,5 @@
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <div v-if="items != null && keys != null">
+  <div class="ops-page ops-list" v-if="items != null && keys != null">
     <EditDialog
       v-model="editDialog"
       :save-button-text="itemId === 'new' ? $t('create') : $t('save')"
@@ -33,18 +33,13 @@
       @yes="deleteItem(itemId)"
     />
 
-    <v-toolbar flat >
-      <v-app-bar-nav-icon @click="showDrawer()"></v-app-bar-nav-icon>
-      <v-toolbar-title>{{ $t('repositories') }}</v-toolbar-title>
-      <v-spacer></v-spacer>
+    <OpsPageHeader icon="mdi-git" :title="$t('repositories')">
       <v-btn
         color="primary"
         @click="editItem('new')"
         v-if="can(USER_PERMISSIONS.manageProjectResources)"
       >{{ $t('newRepository') }}</v-btn>
-    </v-toolbar>
-
-    <v-divider />
+    </OpsPageHeader>
 
     <v-data-table
       :headers="headers"
@@ -52,7 +47,6 @@
       hide-default-footer
       class="mt-4"
       :items-per-page="Number.MAX_VALUE"
-      style="max-width: calc(var(--breakpoint-xl) - var(--nav-drawer-width) - 100px); margin: auto;"
     >
       <template v-slot:item.git_url="{ item }">
         {{ item.git_url }}
@@ -78,6 +72,7 @@
 
 </template>
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import ItemListPageBase from '@/components/ItemListPageBase';
 import RepositoryForm from '@/components/RepositoryForm.vue';
 import { isLocalRepositoryPath } from '@/lib/repositoryUrl';
@@ -85,7 +80,7 @@ import axios from 'axios';
 
 export default {
   mixins: [ItemListPageBase],
-  components: { RepositoryForm },
+  components: { OpsPageHeader, RepositoryForm },
   data() {
     return {
       keys: null,

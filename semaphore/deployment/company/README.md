@@ -1,63 +1,42 @@
-# Semaphore 离线打包与百度云部署
+# 百度云部署 Semaphore
 
-公司环境只运行 **一个 Semaphore 应用容器**。它连接已有的百度云 RDS for PostgreSQL，Ansible 在应用容器内执行。部署机只需 Linux、Docker Engine 和 OpenSSL，无需安装 Go、Node、pip、PostgreSQL 或 Compose。以下命令适用于 2.20.26-ops.13。
+在能访问国内网站的百度云 Linux 机器上直接构建。生产只启动 **一个 Semaphore 容器**，Ansible 已在镜像里，数据库使用已有的百度云 PostgreSQL。[配置 AK/SK、初始化新机和添加 Playbook](../../../README.md)
 
-| 机器 | 需要的条件 | 交付物 |
-|---|---|---|
-| 联网备料机 | Git、Docker Engine、Buildx，能访问镜像仓库和依赖源 | 源码压缩包、构建环境、运行底座及校验文件 |
-| 内网打包机 | Docker Engine、Buildx、GNU coreutils、tar，无需外网 | 部署目录，内含单个应用镜像 `semaphore.tar` |
-| 公司部署机 | Docker Engine、OpenSSL，能访问百度云数据库内网端点 | 一个名为 `semaphore-ops` 的容器和两个持久卷 |
+## 1. 直接构建
 
-三台机器使用相同 Linux CPU 架构，建议用与部署机一致的 Linux/amd64。打包机与部署机可以是同一台。备料和打包使用 Docker 内置的 BuildKit 构建器，建议预留 20 GB 以上空间，VFS 驱动可能需要更多。全程使用有 Docker 权限的同一个系统用户。
-
-## 1. 联网机准备依赖
-
-从 GitHub 克隆后进入第二层 `semaphore` 下的部署目录。首次构建需要从联网机或公司内网镜像仓库取得依赖。完全隔离的机器无法直接访问国内公网源。
+准备 Docker Engine（带 BuildKit 和 Buildx）、OpenSSL、约 20 GB 可用空间。通过内网 GitLab 或源码包把代码放到机器上。进入仓库里的 `semaphore/` 子目录，确认这里有 `go.mod`、`web/` 和 `deployment/`，执行一条命令。
 
 ```sh
-git clone https://github.com/1056604657/semaphore.git
-cd semaphore/semaphore/deployment/company
-sh offline.sh prepare /data/semaphore-kit
+docker build -f deployment/company/Dockerfile -t "semaphore-ops:$(cat deployment/company/VERSION)" .
 ```
 
-输出目录必须是新目录，位于源码树之外。脚本从当前 Git 提交导出公司版构建所需的源码，先提交自己的修改。准备好的目录含 `source.tar.gz`、`dependencies.tar`、`dependencies.sha256`、`commit`、`platform`、`SHA256SUMS`。把**整个目录**通过可信方式传入打包机的 `/data/semaphore-kit`。校验和用于发现传输损坏，不能替代可信来源。
+默认用 DaoCloud 拉取固定摘要的 Node、Go 和 Semaphore 运行镜像，npm 用 npmmirror，Go 模块和校验走 goproxy.cn。官方运行镜像已含 Python 和 Ansible，构建无需 pip 下载。运行时 pip 默认用清华源。只运行随附的两个 Playbook 无需额外安装依赖。
 
-| 依赖 | 默认来源 | 自定义变量 |
-|---|---|---|
-| Go 模块 | `https://goproxy.cn`，保留校验，不回退直连 | `GOPROXY` |
-| npm | `https://registry.npmmirror.com` | `NPM_REGISTRY` |
-| pip | `https://pypi.tuna.tsinghua.edu.cn/simple` | `OPS_PIP_INDEX_URL` |
-| 基础镜像 | `node:24-alpine`、`golang:1.26.4-alpine`、`semaphoreui/semaphore:v2.20.26` | `NODE_IMAGE`、`GO_IMAGE`、`RUNTIME_IMAGE` |
+<details>
+<summary>网络白名单与公司镜像仓库</summary>
 
-在执行 `prepare` 的终端用 `export` 设置 Go、npm 源和基础镜像，可改为企业镜像仓库里的对应版本。默认的基础镜像来自 Docker Hub，国内软件源无法替代镜像仓库。不要把密码或访问令牌写入镜像 URL 和构建参数。官方运行底座已包含 Python 和 Ansible，构建时没有 pip 安装步骤。pip 源在执行 `build` 时写入运行镜像，内网启动模板默认 `PIP_NO_INDEX=1`，禁用联网安装。
+构建机需能访问 `docker.m.daocloud.io`、`registry.npmmirror.com`、`goproxy.cn` 及它们返回的下载地址。国内公共镜像可能限流或重定向。若网络策略阻止拉取，请在上述命令最后的点号之前加对应的 `--build-arg 参数名=值`，使用公司可达的镜像或代理。
 
-## 2. 无外网的打包机生成镜像
+| 参数 | 对应内容 |
+| --- | --- |
+| `NODE_IMAGE`、`GO_IMAGE`、`RUNTIME_IMAGE` | 公司仓库中的 node:24-alpine、golang:1.26.4-alpine、semaphoreui/semaphore:v2.20.26 完整镜像地址，摘要见 [Dockerfile](Dockerfile) |
+| `NPM_REGISTRY`、`GOPROXY`、`GOSUMDB` | npm、Go 代理与校验服务。Go 默认不回退直连 |
+| `PIP_INDEX_URL` | 默认 `https://pypi.tuna.tsinghua.edu.cn/simple`，可在 `semaphore.env` 设 `PIP_NO_INDEX=1` 禁用 |
 
-首次打包使用空的源码目录。此步骤不需要 Git。先校验，再解压。
+不要把凭据写进构建参数。部署机还要能访问 RDS、内网 GitLab、各地域 BCC 接口（HTTPS 443）和目标机内网 SSH（TCP 22）。若打包和部署使用不同主机，只需转移这一个应用镜像（`docker save` / `docker load`）和下一节列出的四个部署文件，保持 CPU 架构相同。
 
-```sh
-cd /data/semaphore-kit
-sha256sum -c SHA256SUMS
-mkdir -p /data/semaphore-src
-tar -xzf source.tar.gz -C /data/semaphore-src
-cd /data/semaphore-src/deployment/company
-sh offline.sh build /data/semaphore-kit /data/semaphore-release
-```
+</details>
 
-脚本检查平台、依赖清单和文件摘要，加载预备镜像，通过 `docker build --network=none --pull=false` 在本地编译前端及 Go，再断网检查应用版本、Ansible、Bash 和 curl。只改业务代码时可以在内网新版源码的 `deployment/company` 下复用依赖包，选用新的部署输出目录。更改依赖、基础镜像或构建工具链后需要重新备料。
-
-把整个 `/data/semaphore-release` 交给部署机。里面只有应用镜像、启动脚本、配置样例、SSH 配置、版本号、说明及校验文件。没有 PostgreSQL 镜像、公司密码、AK/SK 或 SSH 私钥。
-
-## 3. 公司部署机直连百度云 PostgreSQL
+## 2. 连接百度云 PostgreSQL
 
 在百度云先建独立数据库和普通用户，示例为 `semaphore`。让此用户拥有该库和在目标 schema 建表、建索引、修改表结构的权限，应用首次启动及升级会执行迁移。不要给数据库超级用户权限。将部署机访问 RDS 的实际内网出口地址加入白名单，检查路由、安全组、内网 DNS 和端口。使用数据库控制台给出的内网域名和实际端口。
 
-首次部署使用独立目录，示例把部署包复制到 `/opt/semaphore-ops`。不要与旧的 Compose 目录混用。
+首次部署时从刚才的源码目录执行以下命令，用独立目录保管配置。请使用有 Docker 和目标目录权限的账号。
 
 ```sh
+mkdir -p /opt/semaphore-ops
+cp deployment/company/run.sh deployment/company/VERSION deployment/company/ssh.conf deployment/company/semaphore.env.example /opt/semaphore-ops/
 cd /opt/semaphore-ops
-sha256sum -c SHA256SUMS
-docker load -i semaphore.tar
 sh run.sh init
 vi semaphore.env
 vi secrets/db_password
@@ -78,6 +57,8 @@ SEMAPHORE_DB_OPTIONS={"sslmode":"verify-full"}
 - `secrets/admin_password` 保存首次登录用的随机密码。`secrets/access_key_encryption` 是用于保护平台凭据的长期密钥。首次接入已有数据库时须先恢复与该库配套的密钥及配置卷。妥善备份，丢失后无法解密旧凭据。
 - 在 `known_hosts` 登记通过可信渠道核对过的 SSH 主机公钥。AK/SK 在登录后的凭据中心配置。初次启动页面可以暂时留空 `known_hosts`，执行 SSH 前必须补全。
 
+## 3. 启动并登录
+
 ```sh
 sh run.sh start
 docker ps --filter name=semaphore-ops
@@ -93,11 +74,13 @@ ssh -N -L 3000:127.0.0.1:3000 user@host
 
 打开 http://127.0.0.1:3000 ，用户名 `admin`。在部署机私下查看 `secrets/admin_password`，首次登录后修改密码。文件仅用于初始建号。运行时密码文件单独只读挂载，宿主机的 `secrets/` 目录必须保持 0700。Docker 管理员仍能读取容器配置和密钥。
 
-### 更新和故障排查
+登录后按[首页四步指南](../../../README.md)接入第一台机器。
+
+## 更新和故障排查
 
 - 日常重启用 `docker restart semaphore-ops`。查看健康状态用 `docker inspect -f '{{.State.Health.Status}}' semaphore-ops`。登录后再核对项目和审计。若数据库连接失败，先核对域名、端口、白名单、账号和 CA，再看建表权限。
 - 数据库地址、密码、证书、`semaphore.env` 或挂载文件有改动，需要重建应用容器。保留 `semaphore-ops-config`、`semaphore-ops-data` 两个卷和原配置。升级前做数据库快照、卷备份，另行保护 `secrets/`，保留上一版部署包。升级失败时，数据库迁移可能要求配套还原，不能只回切镜像。
-- 新版先在单独的暂存目录验证 `SHA256SUMS`，加载 `semaphore.tar`。将新版本的 `run.sh`、`VERSION` 等发布文件更新到原部署目录，保留 `semaphore.env`、`secrets/`、`known_hosts` 和 `pg-ca.crt`。在原目录执行下列命令。
+- 用第 1 节的命令构建新版本，再按第 2 节复制四个部署文件到原部署目录，保留 `semaphore.env`、`secrets/`、`known_hosts` 和 `pg-ca.crt`。在原目录执行下列命令。
 
 ```sh
 docker stop semaphore-ops
@@ -105,7 +88,7 @@ docker rm semaphore-ops
 sh run.sh start
 ```
 
-- 打包机断网不影响部署机访问内网 GitLab、百度云接口和 SSH。这些运行时访问仍需开通。云端模板默认关闭 Rocky 公告同步和批量脚本授权。部署机具备公告出口后再设 `SEMAPHORE_ROCKY_FEED=true`。若使用额外 Python 包、Galaxy 角色或集合，应提前随镜像或内部仓库提供，离线环境不要依赖首次启动在线安装。
+- 云端模板默认关闭 Rocky 公告同步和批量脚本授权。部署机具备公告出口后再设 `SEMAPHORE_ROCKY_FEED=true`。若使用额外 Python 包、Galaxy 角色或集合，应提前随镜像或内部仓库提供，离线环境不要依赖首次启动在线安装。
 
 ## 可选的本地测试环境
 
@@ -122,13 +105,13 @@ docker compose ps
 
 ## 从 ops.11 或更早版本升级巡检角色
 
-ops.12 和 ops.13 相对 ops.11 无需新增数据库表。先备份数据库和部署密钥，保留原来的 `SEMAPHORE_ACCESS_KEY_ENCRYPTION`。同步更新 GitLab 中完整的 `roles/inspection`，并重新构建部署。核对生效的镜像标签和仓库提交，各节点保持一致。首次手动采集后请检查资产详情，确保清单关联本次任务，再核对安全公告。
+ops.12 至 ops.14 相对 ops.11 无需新增数据库表。先备份数据库和部署密钥，保留原来的 `SEMAPHORE_ACCESS_KEY_ENCRYPTION`。同步更新 GitLab 中完整的 `roles/inspection`，并重新构建部署。核对生效的镜像标签和仓库提交，各节点保持一致。首次手动采集后请检查资产详情，确保清单关联本次任务，再核对安全公告。
 
 已绑定 BCC 账号的凭据只接受完整的本地登录名和密码。手动更新时将 AK、SK 同时填入对应字段。仅修改负责人、用途或轮换日期时保持「替换密钥」关闭。轮换日期只控制提醒。
 
 ## Rocky 官方公告
 
-单容器的 `semaphore.env` 默认关闭后台同步，本地 Compose 默认开启 `SEMAPHORE_ROCKY_FEED=true`。请允许 Semaphore 访问 `https://errata.rockylinux.org`，只请求公共公告分页，不上传内部主机或软件包信息。服务启动后同步最新页，约每 6 小时更新最新页，后台每 2 分钟回补一页历史数据。若禁止定时出站，在 `.env` 设置 `SEMAPHORE_ROCKY_FEED=false` 并重新创建应用容器。手动同步仍需访问公告源。直接运行二进制程序时，只有显式配置为 `true` 才启动后台同步。
+单容器的 `semaphore.env` 默认关闭后台同步，本地 Compose 默认开启 `SEMAPHORE_ROCKY_FEED=true`。请允许 Semaphore 访问 `https://errata.rockylinux.org`，只请求公共公告分页，不上传内部主机或软件包信息。服务启动后同步最新页，约每 6 小时更新最新页，后台每 2 分钟回补一页历史数据。若禁止定时出站，在 `semaphore.env`（本地 Compose 使用 `.env`） 设置 `SEMAPHORE_ROCKY_FEED=false` 并重新创建应用容器。手动同步仍需访问公告源。直接运行二进制程序时，只有显式配置为 `true` 才启动后台同步。
 
 升级到 2.20.26-ops.9 前备份数据库，迁移新增两张公告表。仅同步公告不会运行 Ansible。主机软件包采集需要按 [Ansible 指南](../../../ansible/README.md) 更新 GitLab 的角色、配置调查变量并人工发起巡检。
 

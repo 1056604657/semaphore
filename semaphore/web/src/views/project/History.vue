@@ -1,11 +1,6 @@
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <div v-if="items != null">
-    <v-toolbar flat>
-      <v-app-bar-nav-icon @click="showDrawer()"></v-app-bar-nav-icon>
-      <v-toolbar-title>
-        {{ $t('dashboard2') }}
-      </v-toolbar-title>
-    </v-toolbar>
+  <div class="ops-page ops-list" v-if="items != null">
+    <OpsPageHeader icon="mdi-view-dashboard-outline" :title="$t('dashboard2')" />
 
     <DashboardMenu
       :project-id="projectId"
@@ -81,7 +76,7 @@
       </template>
     </v-data-table>
 
-    <div class="d-flex align-center justify-end mt-2 mr-2 mb-4 HistoryPagination">
+    <div class="d-flex align-center justify-end HistoryPagination">
       <span class="text--secondary mr-2">{{ $t('rowsPerPage') }}</span>
 
       <v-select
@@ -114,6 +109,7 @@
 </style>
 
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import axios from 'axios';
 import ItemListPageBase from '@/components/ItemListPageBase';
 import EventBus from '@/event-bus';
@@ -142,7 +138,9 @@ export default {
     };
   },
 
-  components: { DashboardMenu, TaskStatus, TaskLink },
+  components: {
+    OpsPageHeader, DashboardMenu, TaskStatus, TaskLink,
+  },
 
   computed: {
     // Positional range of the current page relative to the start of navigation

@@ -16,7 +16,7 @@ services:
       retries: 20
 
   semaphore:
-    image: ${SEMAPHORE_IMAGE:-semaphore-ops:2.20.26-ops.13}
+    image: ${SEMAPHORE_IMAGE:-semaphore-ops:2.20.26-ops.14}
     pull_policy: never
     build:
       context: ../..
@@ -25,9 +25,9 @@ services:
         GOPROXY: ${GOPROXY:-https://goproxy.cn}
         NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
         PIP_INDEX_URL: ${OPS_PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
-        NODE_IMAGE: ${NODE_IMAGE:-node:24-alpine}
-        GO_IMAGE: ${GO_IMAGE:-golang:1.26.4-alpine}
-        RUNTIME_IMAGE: ${RUNTIME_IMAGE:-semaphoreui/semaphore:v2.20.26}
+        NODE_IMAGE:
+        GO_IMAGE:
+        RUNTIME_IMAGE:
     restart: unless-stopped
     depends_on:
       postgres:

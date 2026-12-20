@@ -126,7 +126,7 @@
     <v-navigation-drawer
       app
       dark
-      :color="darkMode ? '#003236' : '#005057'"
+      :color="darkMode ? '#0e1829' : '#142640'"
       fixed
       width="260"
       v-model="drawer"
@@ -242,14 +242,16 @@
         </v-list-item>
       </v-list>
 
-      <v-list class="pt-0" v-if="project">
+      <v-list class="workspace-nav" v-if="project">
+        <div class="workspace-nav__label">{{ $t('ops.execution') }}</div>
         <v-list-item
           key="dashboard"
           :to="`/project/${projectId}/history`"
+          :class="{ 'v-list-item--active': dashboardTab }"
           data-testid="sidebar-dashboard"
         >
           <v-list-item-icon>
-            <v-icon>mdi-view-dashboard</v-icon>
+            <v-icon>mdi-view-dashboard-outline</v-icon>
           </v-list-item-icon>
 
           <v-list-item-content>
@@ -257,27 +259,33 @@
           </v-list-item-content>
         </v-list-item>
 
-        <v-list-item
-          v-for="item in pinnedNavItemsList"
-          :key="item.key"
-          :to="item.to"
-          :data-testid="item.testId"
-          class="nav-item--pinnable"
-        >
-          <v-list-item-icon>
-            <v-icon>{{ item.icon }}</v-icon>
-          </v-list-item-icon>
+        <template v-for="(item, index) in pinnedNavItemsList">
+          <div
+            v-if="startsSection(index)"
+            :key="'section-' + item.key"
+            class="workspace-nav__label"
+          >{{ $t(navSection(item)) }}</div>
+          <v-list-item
+            :key="item.key"
+            :to="item.to"
+            :data-testid="item.testId"
+            class="nav-item--pinnable"
+          >
+            <v-list-item-icon>
+              <v-icon>{{ item.icon }}</v-icon>
+            </v-list-item-icon>
 
-          <v-list-item-content>
-            <v-list-item-title>{{ item.title }}</v-list-item-title>
-          </v-list-item-content>
+            <v-list-item-content>
+              <v-list-item-title>{{ item.title }}</v-list-item-title>
+            </v-list-item-content>
 
-          <div class="nav-pin-wrap" v-if="navEditMode && navItems.length > 1">
-            <v-btn icon @click.stop.prevent="togglePin(item.key)" :title="$t('unpin')">
-              <v-icon small>mdi-pin-off-outline</v-icon>
-            </v-btn>
-          </div>
-        </v-list-item>
+            <div class="nav-pin-wrap" v-if="navEditMode && navItems.length > 1">
+              <v-btn icon @click.stop.prevent="togglePin(item.key)" :title="$t('unpin')">
+                <v-icon small>mdi-pin-off-outline</v-icon>
+              </v-btn>
+            </div>
+          </v-list-item>
+        </template>
 
         <template v-if="unpinnedNavItems.length > 0">
           <v-list-item @click="showMoreToggle = !showMoreToggle" class="nav-more-toggle">
@@ -328,6 +336,7 @@
             <div class="DarkModeSwitchWrap" :class="{ 'DarkModeSwitchWrap--dark': darkMode }">
               <v-switch
                 class="DarkModeSwitch"
+                :aria-label="$t('darkMode')"
                 v-model="darkMode"
                 inset
                 flat
@@ -358,9 +367,9 @@
 
             <v-menu top min-width="150" max-width="235" nudge-top="12" :position-x="50" absolute>
               <template v-slot:activator="{ on, attrs }">
-                <v-btn icon v-bind="attrs" v-on="on">
+                <v-btn icon v-bind="attrs" v-on="on" :aria-label="lang.title">
                   <img
-                    style="border-radius: 30px; max-width: 100%"
+                    style="border-radius: 50%; width: 23px"
                     :src="`flags/${lang.flag}.svg`"
                     alt=""
                   />
@@ -404,7 +413,9 @@
                 </v-list-item-content>
 
                 <v-list-item-action>
-                  <v-chip color="red" v-if="user.admin" small>{{ $i18n.t('admin') }}</v-chip>
+                  <v-chip color="blue lighten-3" outlined v-if="user.admin" small>
+                    {{ $i18n.t('admin') }}
+                  </v-chip>
                 </v-list-item-action>
               </v-list-item>
             </template>
@@ -478,7 +489,7 @@
 
               <v-list-item key="tasks" to="/tasks" v-if="canManageSystem">
                 <v-list-item-icon>
-                  <v-icon>mdi-check-all</v-icon>
+                  <v-icon>mdi-play-box-multiple-outline</v-icon>
                 </v-list-item-icon>
 
                 <v-list-item-content>
@@ -498,7 +509,7 @@
 
               <v-list-item key="audit-log" to="/audit-log" v-if="user.can_read_audit_log">
                 <v-list-item-icon>
-                  <v-icon>mdi-shield-search</v-icon>
+                  <v-icon>mdi-shield-check-outline</v-icon>
                 </v-list-item-icon>
 
                 <v-list-item-content>
@@ -962,6 +973,8 @@ html.WorkflowEditor-html body {
     transform: translateX(-130px);
   }
 }
+
+@import './assets/scss/workspace';
 </style>
 
 <script>
@@ -1200,7 +1213,15 @@ export default {
       return this.projects.find((x) => x.id === this.projectId);
     },
 
+    dashboardTab() {
+      return ['stats', 'activity', 'settings'].some(
+        (tab) => this.$route.path === `/project/${this.projectId}/${tab}`,
+      );
+    },
+
     templatesUrl() {
+      const { viewId: activeView } = this.$route.params;
+      if (activeView) return `/project/${this.projectId}/views/${activeView}/templates`;
       let viewId = localStorage.getItem(`project${this.projectId}__lastVisitedViewId`);
       if (viewId) {
         viewId = parseInt(viewId, 10);
@@ -1227,7 +1248,7 @@ export default {
         items.push(
           {
             key: 'templates',
-            icon: 'mdi-check-all',
+            icon: 'mdi-play-box-multiple-outline',
             title: this.$t('taskTemplates'),
             to: this.templatesUrl,
             testId: 'sidebar-templates',
@@ -1267,14 +1288,14 @@ export default {
           },
           {
             key: 'rocky',
-            icon: 'mdi-shield-search',
+            icon: 'mdi-shield-check-outline',
             title: this.$t('rocky.title'),
             to: `${base}/rocky`,
             testId: 'sidebar-rocky',
           },
           ...((this.user || {}).can_read_audit_log ? [{
             key: 'host-audit',
-            icon: 'mdi-clipboard-text-clock-outline',
+            icon: 'mdi-clipboard-text-search-outline',
             title: this.$t('hostAudit.title'),
             to: `${base}/host-audit`,
             testId: 'sidebar-host-audit',
@@ -1295,7 +1316,7 @@ export default {
           },
           {
             key: 'keys',
-            icon: 'mdi-key-change',
+            icon: 'mdi-key-outline',
             title: this.$t('keyStore'),
             to: `${base}/keys`,
             testId: 'sidebar-keys',
@@ -1308,7 +1329,7 @@ export default {
           },
           {
             key: 'host_config',
-            icon: 'mdi-server-network',
+            icon: 'mdi-server-outline',
             title: this.$t('hostConfig'),
             to: `${base}/host_config`,
             isBeta: true,
@@ -1521,6 +1542,18 @@ export default {
   },
 
   methods: {
+    navSection({ key }) {
+      if (['templates', 'workflows', 'schedule'].includes(key)) return 'ops.execution';
+      if (['assets', 'scripts', 'rocky', 'host-audit'].includes(key)) return 'ops.operations';
+      return 'ops.resources';
+    },
+
+    startsSection(index) {
+      const list = this.pinnedNavItemsList;
+      const previous = index ? this.navSection(list[index - 1]) : 'ops.execution';
+      return this.navSection(list[index]) !== previous;
+    },
+
     async onSubscriptionKeyUpdates() {
       EventBus.$emit('i-snackbar', {
         color: 'success',

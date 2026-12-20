@@ -1,9 +1,6 @@
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <div>
-    <v-toolbar flat>
-      <v-app-bar-nav-icon @click="showDrawer()"></v-app-bar-nav-icon>
-      <v-toolbar-title>{{ $t('dashboard') }}</v-toolbar-title>
-    </v-toolbar>
+  <div class="ops-page ops-list">
+    <OpsPageHeader icon="mdi-view-dashboard-outline" :title="$t('dashboard')" />
 
     <DashboardMenu
       :project-id="projectId"
@@ -17,6 +14,7 @@
   </div>
 </template>
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import DashboardMenu from '@/components/DashboardMenu.vue';
 import {
   TEMPLATE_TYPE_ACTION_TITLES,
@@ -34,7 +32,7 @@ export default {
     },
   },
 
-  components: { TaskStats, DashboardMenu },
+  components: { OpsPageHeader, TaskStats, DashboardMenu },
 
   mixins: [PermissionsCheck],
 

@@ -1,5 +1,5 @@
 <template>
-  <div class="ops-page assets" :class="{ night: $vuetify.theme.dark }">
+  <div class="ops-page assets">
     <OpsPageHeader icon="mdi-server-network" :title="label('title')">
       <v-btn icon :aria-label="label('read')" :title="label('read')"
         :disabled="loading" @click="init">
@@ -121,7 +121,7 @@
     </main>
     <v-dialog :value="!!selected" max-width="620" scrollable
       @input="selected = null">
-      <v-card v-if="selected" class="detail" :class="{ night: $vuetify.theme.dark }">
+      <v-card v-if="selected" class="detail">
         <v-card-title>
           <div>{{ selected.hostname || selected.id }}
             <small class="ip">{{ selected.ip }}</small></div>
@@ -463,58 +463,47 @@ export default {
 
 <style scoped lang="scss">
 .assets, .detail {
-  --ink: #172946;
-  --muted: #64758d;
-  --line: #dfe6ef;
-  --paper: white;
-  --base: #f5f7fb;
-  --blue: #235ec8;
-  --tint: #edf4ff;
-  &.night {
-    --ink: #e3eaf5;
-    --muted: #adbbcf;
-    --line: #394453;
-    --paper: #202833;
-    --base: #181e28;
-    --blue: #93bbff;
-    --tint: #263850;
-  }
-  color: var(--ink);
-  background: var(--paper);
+
+  color: var(--ops-ink);
+  background: var(--ops-surface);
   font-size: 14px;
-  small { display:block; color:var(--muted); font-size:12px; line-height:1.6; }
+  small { display:block; color:var(--ops-muted); font-size:12px; line-height:1.6; }
   .ip { font-family:ui-monospace, monospace; letter-spacing:.2px; }
   table { border-collapse:collapse; width:100%; font-size:13px; text-align:left; }
-  td, th { padding:11px 14px; border-bottom:1px solid var(--line); }
-  th { background:var(--base); color:var(--muted); font-size:12px; font-weight:600; }
+  td, th { padding:11px 14px; border-bottom:1px solid var(--ops-edge); }
+  th { background:var(--ops-canvas); color:var(--ops-muted); font-size:12px; font-weight:600; }
 }
 .assets {
   background:var(--ops-canvas);
 
   header, .source, .sync, .meta, footer { display:flex; align-items:center; gap:14px; }
   header, .meta, footer { justify-content:space-between; }
-  .source .v-input { max-width:300px; background:var(--paper); }
-  .meta, .sync, footer { font-size:13px; color:var(--muted); }
+  .source .v-input { max-width:300px; background:var(--ops-surface); }
+  .meta, .sync, footer { font-size:13px; color:var(--ops-muted); }
   .meta { margin:10px 0 24px; }
   .demo, .pill {
-    font-weight:500; font-size:12px; padding:4px 9px; background:var(--base);
-    border-radius:6px; white-space:nowrap; color:var(--muted);
+    font-weight:500; font-size:12px; padding:4px 9px; background:var(--ops-canvas);
+    border-radius:6px; white-space:nowrap; color:var(--ops-muted);
   }
   .demo, .missing, .unknown { color:#a3630f; background:#fff3d7; }
   .metrics {
     display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:14px; margin-bottom:22px;
     button {
       display:grid; grid-template-columns:24px 1fr; align-items:center; gap:4px 9px;
-      text-align:left; padding:16px; background:var(--paper); border:1px solid var(--line);
-      border-radius:12px; color:var(--muted); font-size:13px; font-weight:500;
+      text-align:left; padding:16px; background:var(--ops-surface);
+      border:1px solid var(--ops-edge);
+      border-radius:12px; color:var(--ops-muted); font-size:13px; font-weight:500;
       transition:background .16s;
-      &:hover, &.active { background:var(--tint); border-color:var(--blue); color:var(--blue); }
+      &:hover, &.active {
+        background:var(--ops-tint); border-color:var(--ops-accent); color:var(--ops-accent);
+      }
     }
-    strong { grid-column:2; font-size:27px; font-weight:600; color:var(--ink); line-height:1.2; }
+    strong { grid-column:2; font-size:27px; font-weight:600; color:var(--ops-ink);
+      line-height:1.2; }
   }
-  section, .empty { background:var(--paper); border-radius:12px; }
-  section { border:1px solid var(--line); overflow:hidden; }
-  .empty { padding:64px 10px; text-align:center; color:var(--muted); p { margin-top:14px; } }
+  section, .empty { background:var(--ops-surface); border-radius:12px; }
+  section { border:1px solid var(--ops-edge); overflow:hidden; }
+  .empty { padding:64px 10px; text-align:center; color:var(--ops-muted); p { margin-top:14px; } }
   .filters {
     display:grid; grid-template-columns:2.5fr repeat(4,minmax(120px,1fr)); gap:12px;
     padding:18px;
@@ -524,8 +513,8 @@ export default {
   td, th { white-space:nowrap; }
   td { max-width:240px; overflow:hidden; text-overflow:ellipsis; }
   td:first-child, th:first-child { padding-left:20px; }
-  tbody tr { cursor:pointer; &:hover { background:var(--tint); } }
-  .hostname { font-size:14px; color:var(--blue); font-weight:600; }
+  tbody tr { cursor:pointer; &:hover { background:var(--ops-tint); } }
+  .hostname { font-size:14px; color:var(--ops-accent); font-weight:600; }
   .pill::before {
     display:inline-block; content:''; width:6px; height:6px; background:currentColor;
     margin-right:6px; vertical-align:2px; border-radius:50%;
@@ -561,13 +550,13 @@ export default {
 }
 .detail {
   .v-card__title { word-break:break-word; padding-bottom:12px; }
-  .v-card__text { padding-top:20px !important; min-height:300px; color:var(--ink); }
+  .v-card__text { padding-top:20px !important; min-height:300px; color:var(--ops-ink); }
   h3 { margin:8px 0 12px; font-size:15px; }
   dl { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:20px; }
-  dt { color:var(--muted); font-size:12px; }
+  dt { color:var(--ops-muted); font-size:12px; }
   dd, td { overflow-wrap:anywhere; }
-  .hint { background:var(--tint); padding:14px; border-radius:8px; }
-  .event { display:flex; gap:12px; border-bottom:1px solid var(--line); padding:12px 0; }
+  .hint { background:var(--ops-tint); padding:14px; border-radius:8px; }
+  .event { display:flex; gap:12px; border-bottom:1px solid var(--ops-edge); padding:12px 0; }
   @media(max-width:540px) {
     dl { grid-template-columns:1fr; }
     td, th { padding:8px 4px; }

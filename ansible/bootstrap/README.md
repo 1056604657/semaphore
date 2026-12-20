@@ -1,17 +1,19 @@
-# 主机首次接入
+# 用百度云控制台初始化 Rocky Linux 9
 
-新机在云控制台的用户数据中使用 cloud-init.example.yml，先替换完整公钥。私钥只交给执行端的凭据管理。保留原有管理登录通道。
-
-存量机先由管理员核对现有 ansible 账号、组和公钥。仅限从未创建该用户的 Rocky 主机，以管理员身份执行以下步骤。将经核对的公钥文件预先放到 /root/ansible.pub。
+1. 在 Semaphore 项目「凭据中心」生成用户名为 `ansible` 的 SSH 密钥对。也可导入已有私钥并使用它对应的公钥。私钥只保存在凭据中心，不放到目标机。
+2. 打开 [init-ansible.sh](init-ansible.sh)，在本地副本中把 `REPLACE_WITH_ANSIBLE_PUBLIC_KEY` 换成一整行 OpenSSH 公钥，如 `ssh-ed25519 AAAA…`。保留上下两行分隔符。不要提交修改后的脚本。
+3. 从百度云控制台登录目标机，保留原管理通道，以 root 粘贴**整个脚本**执行。无需上传文件。确认打印的主机名与 BCC 实例相符。
+4. 回到 **Semaphore 部署机**，进入放有 `run.sh` 的部署目录。执行下面两行，然后粘贴目标机输出中以该 BCC 内网 IP 开头的主机公钥行，换行后按 Ctrl+D。若输出为 `BCC_PRIVATE_IP`，粘贴前用实际内网 IP 替换。只复制主机公钥行，跳过提示及指纹。
 
 ```sh
-set -eu
-ssh-keygen -lf /root/ansible.pub
-useradd --create-home --shell /bin/bash ansible
-install -d -m 700 -o ansible -g ansible /home/ansible/.ssh
-install -m 600 -o ansible -g ansible /root/ansible.pub /home/ansible/.ssh/authorized_keys
-restorecon -RF /home/ansible/.ssh
-ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+cd /opt/semaphore-ops
+cat >> known_hosts
 ```
 
-将最后一步的指纹经可信管理通道交给平台管理员。验证服务器有 Python 3.9 或以上版本，先跑连通性任务。两个任务均以普通用户执行。回退时通过原管理通道移除本次添加的公钥，检查平台任务和访问记录。
+同一 IP 已有不同的主机密钥时，先核实是否重装或更换了实例。不要关闭 SSH 身份检查。直接追加会立即生效，若用编辑器替换了挂载的整个文件，需重建应用容器。
+
+5. 确认运维机能访问目标机 TCP 22，目标机允许公钥登录并有 Python 3.9 或更高版本。在 Semaphore 运行一次「连通性」，确认登录用户为 `ansible`。
+
+脚本只创建普通账号和配置登录公钥。重复运行保留其他公钥，相同公钥不重复添加。已有账号权限异常时停下人工核对。脚本不安装软件、不设置密码、不改 sudo、不重启 SSH。撤销接入时用原管理账号移除 `/home/ansible/.ssh/authorized_keys` 中对应的公钥。
+
+若创建实例时已用 [cloud-init](cloud-init.example.yml) 写入登录公钥，可重复执行本脚本获取主机公钥。

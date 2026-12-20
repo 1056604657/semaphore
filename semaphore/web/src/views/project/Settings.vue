@@ -1,5 +1,5 @@
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <div>
+  <div class="ops-page ops-list">
     <YesNoDialog
       v-model="deleteProjectDialog"
       :title="$t('deleteProject')"
@@ -7,10 +7,7 @@
       @yes="deleteProject()"
     />
 
-    <v-toolbar flat >
-      <v-app-bar-nav-icon @click="showDrawer()"></v-app-bar-nav-icon>
-      <v-toolbar-title>{{ $t('dashboard') }}</v-toolbar-title>
-    </v-toolbar>
+    <OpsPageHeader icon="mdi-view-dashboard-outline" :title="$t('dashboard')" />
 
     <DashboardMenu
       :project-id="projectId"
@@ -164,6 +161,7 @@
   }
 </style>
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import EventBus from '@/event-bus';
 import ProjectForm from '@/components/ProjectForm.vue';
 import { getErrorMessage } from '@/lib/error';
@@ -173,7 +171,9 @@ import delay from '@/lib/delay';
 import DashboardMenu from '@/components/DashboardMenu.vue';
 
 export default {
-  components: { DashboardMenu, YesNoDialog, ProjectForm },
+  components: {
+    OpsPageHeader, DashboardMenu, YesNoDialog, ProjectForm,
+  },
   props: {
     projectId: Number,
     projectType: String,

@@ -1,5 +1,5 @@
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <div v-if="items != null">
+  <div class="ops-page ops-list" v-if="items != null">
 
     <EditDialog
       v-model="attachInventoryDialog"
@@ -57,11 +57,7 @@
       @yes="deleteItem(itemId)"
     />
 
-    <v-toolbar flat>
-      <v-app-bar-nav-icon @click="showDrawer()"></v-app-bar-nav-icon>
-      <v-toolbar-title>{{ $t('inventory') }}</v-toolbar-title>
-      <v-spacer></v-spacer>
-
+    <OpsPageHeader icon="mdi-monitor-multiple" :title="$t('inventory')">
       <v-menu
         offset-y
       >
@@ -93,9 +89,7 @@
           </v-list-item>
         </v-list>
       </v-menu>
-    </v-toolbar>
-
-    <v-divider />
+    </OpsPageHeader>
 
     <v-data-table
       :headers="headers"
@@ -103,7 +97,6 @@
       hide-default-footer
       class="mt-4"
       :items-per-page="Number.MAX_VALUE"
-      style="max-width: calc(var(--breakpoint-xl) - var(--nav-drawer-width) - 200px); margin: auto;"
     >
       <template v-slot:item.name="{ item }">
         <v-icon class="mr-3" small>
@@ -147,6 +140,7 @@
 
 </template>
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import ItemListPageBase from '@/components/ItemListPageBase';
 import InventoryForm from '@/components/InventoryForm.vue';
 import { APP_INVENTORY_TITLE } from '@/lib/constants';
@@ -161,7 +155,7 @@ export default {
     },
   },
   mixins: [ItemListPageBase, AppsMixin],
-  components: { TemplateSelectForm, InventoryForm },
+  components: { OpsPageHeader, TemplateSelectForm, InventoryForm },
 
   props: {
     features: Object,

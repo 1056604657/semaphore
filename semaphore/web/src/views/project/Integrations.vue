@@ -1,5 +1,5 @@
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <div v-if="items != null && templates != null && workflows != null">
+  <div class="ops-page ops-list" v-if="items != null && templates != null && workflows != null">
     <EditDialog
       v-model="editDialog"
       :save-button-text="itemId === 'new' ? $t('create') : $t('save')"
@@ -35,17 +35,14 @@
       @yes="deleteItem(itemId)"
     />
 
-    <v-toolbar flat>
-      <v-app-bar-nav-icon @click="showDrawer()"></v-app-bar-nav-icon>
-      <v-toolbar-title>{{ $t('integrations') }}</v-toolbar-title>
-      <v-spacer></v-spacer>
+    <OpsPageHeader icon="mdi-connection" :title="$t('integrations')">
       <v-btn
         color="primary"
         v-if="can(USER_PERMISSIONS.manageProjectResources)"
         @click="editItem('new')"
         >{{ $t('NewIntegration') }}
       </v-btn>
-    </v-toolbar>
+    </OpsPageHeader>
 
     <div class="px-4 py-3">
       <div class="mb-3 pl-1" v-if="(aliases || []).length === 0">There are no aliases.</div>
@@ -80,7 +77,6 @@
       :items="items"
       class="mt-4"
       :items-per-page="Number.MAX_VALUE"
-      style="max-width: calc(var(--breakpoint-xl) - var(--nav-drawer-width) - 200px); margin: auto"
     >
       <template v-slot:item.name="{ item }">
         <router-link :to="`/project/${projectId}/integrations/${item.id}`"
@@ -119,6 +115,7 @@
   </div>
 </template>
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import axios from 'axios';
 
 import { USER_PERMISSIONS } from '@/lib/constants';
@@ -130,7 +127,7 @@ import CopyClipboardButton from '@/components/CopyClipboardButton.vue';
 
 export default {
   mixins: [ItemListPageBase, IntegrationsBase],
-  components: { IntegrationForm, CopyClipboardButton },
+  components: { OpsPageHeader, IntegrationForm, CopyClipboardButton },
   props: {
     /** Server feature flags; `workflows` enables the workflow target of an integration. */
     features: Object,

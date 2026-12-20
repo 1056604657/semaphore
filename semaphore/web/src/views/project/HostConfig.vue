@@ -1,5 +1,5 @@
 <template>
-  <div v-if="items != null && keys != null">
+  <div class="ops-page ops-list" v-if="items != null && keys != null">
     <EditDialog
       v-model="editDialog"
       :save-button-text="itemId === 'new' ? $t('create') : $t('save')"
@@ -26,18 +26,13 @@
       @yes="deleteItem(itemId)"
     />
 
-    <v-toolbar flat>
-      <v-app-bar-nav-icon @click="showDrawer()"></v-app-bar-nav-icon>
-      <v-toolbar-title>{{ $t('hostConfig') }}</v-toolbar-title>
-      <v-spacer></v-spacer>
+    <OpsPageHeader icon="mdi-server-outline" :title="$t('hostConfig')">
       <v-btn
         color="primary"
         @click="editItem('new')"
         v-if="can(USER_PERMISSIONS.manageProjectResources)"
       >{{ $t('addMapping') }}</v-btn>
-    </v-toolbar>
-
-    <v-divider />
+    </OpsPageHeader>
 
     <v-alert
       v-if="items.length === 0"
@@ -54,7 +49,6 @@
       hide-default-footer
       class="mt-4"
       :items-per-page="Number.MAX_VALUE"
-      style="max-width: calc(var(--breakpoint-xl) - var(--nav-drawer-width) - 100px); margin: auto;"
     >
       <template v-slot:item.type="{ item }">
         <v-chip small>{{
@@ -80,13 +74,14 @@
   </div>
 </template>
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import axios from 'axios';
 import ItemListPageBase from '@/components/ItemListPageBase';
 import HostConfigForm from '@/components/HostConfigForm.vue';
 
 export default {
   mixins: [ItemListPageBase],
-  components: { HostConfigForm },
+  components: { OpsPageHeader, HostConfigForm },
 
   data() {
     return {

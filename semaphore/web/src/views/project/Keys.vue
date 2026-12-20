@@ -28,27 +28,7 @@
       hide-buttons
     >
       <template v-slot:form="{}">
-        <div class="mb-4">
-          <div style="position: relative">
-            <pre
-              style="
-                overflow: auto;
-                background: gray;
-                color: white;
-                border-radius: 10px;
-                margin-top: 5px;
-                white-space: normal;
-              "
-              class="pa-2"
-              >{{ createdPublicKey }}</pre
-            >
-
-            <CopyClipboardButton
-              style="position: absolute; right: 0; top: 0"
-              :text="createdPublicKey"
-            />
-          </div>
-        </div>
+        <SshPublicKey :value="createdPublicKey" initially-open show-help />
       </template>
     </EditDialog>
 
@@ -117,6 +97,7 @@
           :footer-props="{
             'items-per-page-options': [10, 25, 50],
             'items-per-page-text': $t('rowsPerPage'),
+            'page-text': $t('ops.pageRange', ['{0}', '{1}', '{2}']),
           }"
           :no-data-text="items.length ? $t('credentialNoMatch') : $t('credentialEmpty')"
         >
@@ -226,13 +207,13 @@ import ItemListPageBase from '@/components/ItemListPageBase';
 import KeyForm from '@/components/KeyForm.vue';
 import PageMixin from '@/components/PageMixin';
 import KeyStoreMenu from '@/components/KeyStoreMenu.vue';
-import CopyClipboardButton from '@/components/CopyClipboardButton.vue';
+import SshPublicKey from '@/components/SshPublicKey.vue';
 
 export default {
   components: {
     OpsPageHeader,
     ObjectRefsView,
-    CopyClipboardButton,
+    SshPublicKey,
     KeyStoreMenu,
     KeyForm,
   },

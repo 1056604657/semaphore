@@ -71,15 +71,15 @@ go="semaphore-ops-build-go:$tag"
 runtime="semaphore-ops-runtime:$tag"
 
 if [ "$1" = prepare ]; then
-    base=${RUNTIME_IMAGE:-semaphoreui/semaphore:v2.20.26}
+    base=${RUNTIME_IMAGE:-$(sed -n 's/^ARG RUNTIME_IMAGE=//p' "$file")}
     docker image inspect "$base" >/dev/null 2>&1 || docker pull "$base"
     check_arch "$base"
-    docker tag "$base" "$runtime"
+    docker tag "$(docker image inspect -f '{{.Id}}' "$base")" "$runtime"
     docker build -f "$file" --target web-deps -t "$web" \
-        --build-arg "NODE_IMAGE=${NODE_IMAGE:-node:24-alpine}" \
+        --build-arg "NODE_IMAGE=${NODE_IMAGE:-$(sed -n 's/^ARG NODE_IMAGE=//p' "$file")}" \
         --build-arg "NPM_REGISTRY=${NPM_REGISTRY:-https://registry.npmmirror.com}" .
     docker build -f "$file" --target go-deps -t "$go" \
-        --build-arg "GO_IMAGE=${GO_IMAGE:-golang:1.26.4-alpine}" \
+        --build-arg "GO_IMAGE=${GO_IMAGE:-$(sed -n 's/^ARG GO_IMAGE=//p' "$file")}" \
         --build-arg "GOPROXY=${GOPROXY:-https://goproxy.cn}" .
     check_arch "$web"
     check_arch "$go"

@@ -1,5 +1,5 @@
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <div v-if="items != null">
+  <div class="ops-page ops-list" v-if="items != null">
     <EditDialog
       v-model="editDialog"
       :save-button-text="$t('save')"
@@ -35,10 +35,7 @@
       @yes="deleteItem(itemId)"
     />
 
-    <v-toolbar flat>
-      <v-app-bar-nav-icon @click="showDrawer()"></v-app-bar-nav-icon>
-      <v-toolbar-title>{{ $t('schedule') }}</v-toolbar-title>
-      <v-spacer></v-spacer>
+    <OpsPageHeader icon="mdi-clock-outline" :title="$t('schedule')">
       <v-menu
         offset-y
       >
@@ -75,10 +72,7 @@
           </v-list-item>
         </v-list>
       </v-menu>
-
-    </v-toolbar>
-
-    <v-divider />
+    </OpsPageHeader>
 
     <v-data-table
       :headers="headers"
@@ -86,10 +80,6 @@
       hide-default-footer
       class="mt-4"
       :items-per-page="Number.MAX_VALUE"
-      style="
-          max-width: calc(var(--breakpoint-xl) - var(--nav-drawer-width) - 200px);
-          margin: auto;
-        "
     >
       <template v-slot:item.active="{ item }">
         <v-switch
@@ -150,6 +140,7 @@
 
 </template>
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import ItemListPageBase from '@/components/ItemListPageBase';
 import ScheduleForm from '@/components/ScheduleForm.vue';
 import TaskList from '@/components/TaskList.vue';
@@ -162,7 +153,7 @@ dayjs.extend(utc);
 dayjs.extend(timezonePlugin);
 
 export default {
-  components: { TaskList, ScheduleForm },
+  components: { OpsPageHeader, TaskList, ScheduleForm },
   mixins: [ItemListPageBase],
   props: {
     systemInfo: Object,

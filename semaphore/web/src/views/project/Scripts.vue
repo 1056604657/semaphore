@@ -282,12 +282,7 @@ export default {
 </script>
 <style lang="scss">
 .batch-page {
-  --edge: #dfe5ef; --quiet: #60718a; --shade: #eff4ff; --accent: #285ce6;
-  .theme--dark & {
-    --edge: #384357; --quiet: #acbcd2; --shade: #263c61; --accent: #9bbaff;
-  }
-
-  small { font-size: 13px; color: var(--quiet); }
+  small { font-size: 13px; color: var(--ops-muted); }
   .v-btn { text-transform: none; letter-spacing: 0; border-radius: 8px; }
   .batch-work {
     box-shadow: none;
@@ -299,7 +294,7 @@ export default {
   }
   .batch-work > .workspace {
     display: grid; grid-template-columns: minmax(335px, 38%) minmax(0, 1fr);
-    border-radius: 14px; border-color: var(--edge); max-height: none;
+    border-radius: 14px; border-color: var(--ops-edge); max-height: none;
     .run-targets { padding: 22px; max-height: 630px; }
     .run-list-title { flex-wrap: wrap; }
     .run-review {
@@ -309,7 +304,7 @@ export default {
       td small { display: block; font-size: 11px; }
       td .run-host { font-size: 13px; }
     }
-    .compose { min-width: 0; padding: 24px; border-left: 1px solid var(--edge); }
+    .compose { min-width: 0; padding: 24px; border-left: 1px solid var(--ops-edge); }
   }
   .editor {
     background: #122036; border-radius: 11px; margin: 16px 0 7px; overflow: hidden;
@@ -340,18 +335,18 @@ export default {
       button { padding: 8px 12px; font-size: 14px; border-radius: 8px; }
       strong { margin-left: 5px; }
     }
-    button.selected { background: var(--shade); color: var(--accent); }
+    button.selected { background: var(--ops-tint); color: var(--ops-accent); }
     .inspector {
       display: grid; grid-template-columns: minmax(290px, 29%) minmax(0, 1fr);
-      border: 1px solid var(--edge); border-radius: 12px;
+      border: 1px solid var(--ops-edge); border-radius: 12px;
     }
-    aside { padding: 16px; border-right: 1px solid var(--edge); }
+    aside { padding: 16px; border-right: 1px solid var(--ops-edge); }
     .hosts {
       max-height: 48vh; overflow: auto; margin-top: 10px;
       button {
         display: flex; width: 100%; text-align: left; align-items: center;
         gap: 9px; padding: 12px 8px; border-radius: 8px; font-size: 14px;
-        &:hover { background: var(--shade); }
+        &:hover { background: var(--ops-tint); }
       }
       small { display: block; font-size: 12px; }
       i { width: 8px; height: 8px; border-radius: 50%; background: #92a1b7; flex: none; }
@@ -363,14 +358,14 @@ export default {
     .console { min-height: 32vh; max-height: 48vh; margin-top: 14px; }
     .err { color: #ff9e95; }
     details { margin-top: 12px; }
-    summary { cursor: pointer; color: var(--accent); }
+    summary { cursor: pointer; color: var(--ops-accent); }
     pre, summary, span, h3, strong { overflow-wrap: anywhere; }
     pre { white-space: pre-wrap; }
   }
   @media (max-width: 1050px) {
     .batch-work > .workspace, .script-results .inspector {
       grid-template-columns: minmax(0, 1fr);
-      .compose, aside { padding: 15px; border: none; border-top: 1px solid var(--edge); }
+      .compose, aside { padding: 15px; border: none; border-top: 1px solid var(--ops-edge); }
       .run-targets { max-height: 350px; padding: 15px; }
       .run-empty svg { max-height: 86px; }
       .hosts { max-height: 23vh; }

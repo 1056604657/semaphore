@@ -47,7 +47,7 @@
     </v-dialog>
 
     <v-container fluid fill-height align-center justify-center class="pa-0">
-      <v-card class="px-5 py-5" style="border-radius: 15px">
+      <v-card class="px-5 py-5 auth-panel" flat>
         <v-card-text>
           <v-form
             @submit.prevent
@@ -57,8 +57,8 @@
             style="width: 350px; max-width: 100%;"
           >
             <v-img
-              width="80"
-              height="80"
+              width="52"
+              height="52"
               transition="0"
               src="favicon.png"
               style="margin: auto"
@@ -66,14 +66,14 @@
             />
 
             <h2 v-if="screen === 'verification'" class="text-center pt-4 pb-6">
-              Two-step verification
+              {{ $t('ops.verify') }}
             </h2>
 
             <h2 v-else-if="screen === 'recovery'" class="text-center pt-4 pb-6">
-              Account recovery
+              {{ $t('ops.recover') }}
             </h2>
 
-            <h2 v-else class="text-center pt-4 pb-6">Enter to your account</h2>
+            <h2 v-else class="text-center pt-4 pb-6">{{ $t('ops.login') }}</h2>
 
             <v-alert :value="signInError != null" color="error" style="margin-bottom: 20px"
               >{{ signInError }}
@@ -288,13 +288,18 @@
   }
 }
 .auth {
-  height: 100dvh;
-  background: #80808024;
-}
-.auth {
-  background-image: url('../assets/background.svg');
-  background-color: #005057;
-  background-size: cover;
+  min-height: 100dvh;
+  background: radial-gradient(ellipse at 20% 0%, #224678, transparent 65%), #11213b;
+  > .container { min-height: 100dvh; }
+  .auth-panel {
+    border-radius: 16px;
+    box-shadow: 0 20px 70px #030f2359 !important;
+  }
+  .v-btn.v-btn--rounded {
+    letter-spacing: normal;
+    text-transform: none;
+    border-radius: 8px;
+  }
 }
 </style>
 <script>

@@ -1,0 +1,163 @@
+// The application root also owns detached Vuetify dialogs and menus.
+.v-application {
+  --ops-edge: #dfe6ef;
+  --ops-ink: #192f4a;
+  --ops-muted: #526680;
+  --ops-accent: #205bc2;
+  --ops-tint: #edf4ff;
+  --ops-surface: #fff;
+  --ops-canvas: #f5f7fb;
+  &.theme--dark {
+    --ops-edge: #38475c;
+    --ops-ink: #ebf1fa;
+    --ops-muted: #b5c3d6;
+    --ops-accent: #a5c8ff;
+    --ops-tint: #233d63;
+    --ops-surface: #202c3d;
+    --ops-canvas: #151e2c;
+  }
+  .v-main { background: var(--ops-canvas); }
+  :is(.v-dialog, .v-main) .v-btn:not(.v-btn--icon):not(.v-btn--fab):not(.v-btn--tile) {
+    text-transform: none;
+    letter-spacing: normal;
+    box-shadow: none;
+  }
+  .v-main .v-tab {
+    text-transform: none;
+    letter-spacing: normal;
+    font-weight: 500;
+  }
+  .item-dialog {
+    &:not(.v-dialog--fullscreen) { border-radius: 14px; }
+    > .v-card {
+      background: var(--ops-surface);
+      color: var(--ops-ink);
+      > .v-card__title { font-size: 18px; font-weight: 600; }
+      > .v-card__actions {
+        padding: 14px 24px;
+        border-top: 1px solid var(--ops-edge);
+      }
+    }
+  }
+  :is(.ops-page, .item-dialog, .auth-panel) .v-text-field--outlined {
+    border-radius: 8px;
+    .v-input__slot fieldset {
+      background-color: transparent;
+      border-color: var(--ops-edge);
+    }
+    &:hover fieldset { border-color: var(--ops-muted); }
+    &.v-input--is-focused fieldset { border-color: var(--ops-accent); }
+    &.error--text fieldset { border-color: currentColor; }
+    .v-label { color: var(--ops-muted); }
+    .v-label--active { text-shadow: none; }
+  }
+}
+
+.NavDrawer.v-navigation-drawer {
+  .app__project-selector {
+    border-bottom: 1px solid #ffffff1c;
+    .app__project-selector-title { font-size: 16px !important; font-weight: 600; }
+    .v-list-item__subtitle { font-size: 12px; color: #b2c4db; }
+  }
+  .v-navigation-drawer__append {
+    border-top: 1px solid #ffffff1c;
+    .v-list-item__title { font-size: 14px; }
+    .v-list-item { min-height: 44px; }
+  }
+  .workspace-nav { padding: 6px 10px 16px; }
+  .workspace-nav__label {
+    padding: 16px 12px 7px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    color: #97afcc;
+  }
+  .workspace-nav .v-list-item {
+    min-height: 40px;
+    padding: 0 12px;
+    margin-block: 2px;
+    border-radius: 8px;
+    .v-list-item__icon {
+      margin-block: 8px;
+      .v-icon { color: #afc3dd; font-size: 19px; }
+    }
+    .v-list-item__content { padding: 8px 0; }
+    .v-list-item__title { font-size: 14px; color: #dde7f5; }
+    &.v-list-item--active {
+      background: #255ab2;
+      .v-icon, .v-list-item__title { color: white; font-weight: 500; }
+      &::before { opacity: 0; }
+    }
+    &:focus-visible { outline: 2px solid #a5c8ff; }
+  }
+  &.v-navigation-drawer--mini-variant {
+    .workspace-nav__label { display: none; }
+    .workspace-nav .v-list-item { padding-inline: 0; }
+  }
+}
+
+// Native project tables share the same margins and surfaces as the operations pages.
+.ops-list.ops-page {
+  padding-bottom: 24px;
+  .v-tabs > .v-tabs-bar { background: var(--ops-surface); }
+  .v-tabs {
+    background: var(--ops-surface);
+    padding-inline: max(3%, (100% - 1504px) / 2) !important;
+  }
+  > .v-data-table, > .HistoryPagination {
+    width: 94%;
+    max-width: 1504px;
+    margin-inline: auto;
+    background: var(--ops-surface);
+    color: var(--ops-ink);
+    border-radius: 12px;
+    border: 1px solid var(--ops-edge);
+    box-shadow: 0 2px 4px #14264003;
+  }
+  > .HistoryTable { border-radius: 12px 12px 0 0; }
+  > .HistoryPagination {
+    padding: 10px 16px;
+    border-radius: 0 0 12px 12px;
+    border-top: 0;
+    font-size: 13px;
+  }
+  > .v-data-table {
+    margin-top: 24px !important;
+    overflow: hidden;
+  }
+}
+
+.ops-list.ops-page > .v-data-table, .ops-page .credentials .v-data-table {
+  background: var(--ops-surface);
+  color: var(--ops-ink);
+  .v-data-table__wrapper { padding-inline: 0 !important; }
+  .v-data-footer { font-size: 13px !important; }
+  .v-data-table__wrapper > table > :is(thead, tbody) > tr {
+    > :is(th, td) {
+      padding-inline: 12px;
+      border-color: var(--ops-edge);
+      &:first-child { padding-left: 18px !important; }
+      &:last-child { padding-right: 18px !important; }
+    }
+    > th {
+      background: var(--ops-canvas);
+      color: var(--ops-muted);
+      font-weight: 600;
+      font-size: 12px !important;
+      text-transform: none;
+      height: 42px;
+    }
+    > td {
+      font-size: 14px !important;
+      height: 56px;
+      font-variant-numeric: tabular-nums;
+    }
+    &:hover:not(.v-data-table__expanded__content) { background: var(--ops-tint) !important; }
+  }
+}
+
+.v-application.theme--dark {
+  .v-btn.primary:not(.v-btn--disabled) { color: #10233f; }
+  .batch-page .workspace.v-card { background: var(--ops-surface); }
+}

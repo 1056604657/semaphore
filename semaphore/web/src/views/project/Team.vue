@@ -1,5 +1,5 @@
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <div v-if="items != null && roles != null">
+  <div class="ops-page ops-list" v-if="items != null && roles != null">
     <EditTeamMemberDialog
       v-model="editDialog"
       :project-id="projectId"
@@ -17,10 +17,7 @@
       @yes="deleteItem(itemId)"
     />
 
-    <v-toolbar flat>
-      <v-app-bar-nav-icon @click="showDrawer()"></v-app-bar-nav-icon>
-      <v-toolbar-title>{{ $t('team2') }}</v-toolbar-title>
-      <v-spacer></v-spacer>
+    <OpsPageHeader icon="mdi-account-multiple" :title="$t('team2')">
       <v-btn
         v-if="systemInfo.teams.members_can_leave"
         color="error"
@@ -34,7 +31,7 @@
         v-if="can(USER_PERMISSIONS.manageProjectUsers)"
         >{{ $t('newTeamMember') }}
       </v-btn>
-    </v-toolbar>
+    </OpsPageHeader>
 
     <TeamMenu v-if="isPro" :project-id="projectId" :system-info="systemInfo" />
 
@@ -46,7 +43,6 @@
       hide-default-footer
       class="mt-4"
       :items-per-page="Number.MAX_VALUE"
-      style="max-width: calc(var(--breakpoint-xl) - var(--nav-drawer-width) - 200px); margin: auto"
     >
       <template v-slot:item.roles="{ item }">
         <div class="d-flex align-center">
@@ -99,6 +95,7 @@
   </div>
 </template>
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import ItemListPageBase from '@/components/ItemListPageBase';
 import EditTeamMemberDialog from '@/components/EditTeamMemberDialog.vue';
 import axios from 'axios';
@@ -109,7 +106,7 @@ import EventBus from '@/event-bus';
 import { getErrorMessage } from '@/lib/error';
 
 export default {
-  components: { TeamMenu, EditTeamMemberDialog },
+  components: { OpsPageHeader, TeamMenu, EditTeamMemberDialog },
   mixins: [ItemListPageBase],
 
   props: {

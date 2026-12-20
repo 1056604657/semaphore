@@ -1,5 +1,5 @@
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <div v-if="items != null">
+  <div class="ops-page ops-list" v-if="items != null">
     <EditDialog
       v-model="editDialog"
       :save-button-text="$t('save')"
@@ -39,27 +39,21 @@
       @yes="deleteItem(itemId)"
     />
 
-    <v-toolbar flat>
-      <v-app-bar-nav-icon @click="showDrawer()"></v-app-bar-nav-icon>
-      <v-toolbar-title>{{ $t('environment') }}</v-toolbar-title>
-      <v-spacer></v-spacer>
+    <OpsPageHeader icon="mdi-code-braces" :title="$t('environment')">
       <v-btn
         color="primary"
         @click="editItem('new')"
         v-if="can(USER_PERMISSIONS.manageProjectResources)"
         >{{ $t('newEnvironment') }}
       </v-btn>
-    </v-toolbar>
-
-    <v-divider />
+    </OpsPageHeader>
 
     <v-data-table
       :headers="headers"
       :items="items"
       hide-default-footer
-      class="mt-4 CenterToScreen"
+      class="mt-4"
       :items-per-page="Number.MAX_VALUE"
-      style="max-width: calc(var(--breakpoint-lg) - var(--nav-drawer-width) - 200px); margin: auto"
     >
       <template v-slot:item.name="{ item }">
         <a @click="editItem(item.id)">{{ item.name }}</a>
@@ -85,6 +79,7 @@
   </div>
 </template>
 <script>
+import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import ItemListPageBase from '@/components/ItemListPageBase';
 import EnvironmentForm from '@/components/EnvironmentForm.vue';
 import PageMixin from '@/components/PageMixin';
@@ -93,7 +88,7 @@ import EventBus from '@/event-bus';
 import { getErrorMessage } from '@/lib/error';
 
 export default {
-  components: { EnvironmentForm },
+  components: { OpsPageHeader, EnvironmentForm },
   mixins: [ItemListPageBase, PageMixin],
   data() {
     return {

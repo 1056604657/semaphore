@@ -1,6 +1,6 @@
 # Semaphore UI
 
-[百度云运维平台开发文档与进度](AGENTS/plans/v2.20.26/DEVELOPMENT.md) · [Docker 部署](deployment/company/README.md) · [Ansible 使用指南](../ansible/README.md)
+[快速上手 · 配 AK/SK、初始化机器、添加 Playbook](../README.md) · [开发进度](AGENTS/plans/v2.20.26/DEVELOPMENT.md) · [Docker 部署](deployment/company/README.md) · [Ansible 使用指南](../ansible/README.md)
 
 Modern UI for Ansible, Terraform/OpenTofu/Terragrunt, PowerShell and other DevOps tools.
 <!--

@@ -59,7 +59,7 @@ if [ -f pg-ca.crt ]; then
 fi
 image=${SEMAPHORE_IMAGE:-semaphore-ops:$(cat VERSION)}
 name=${SEMAPHORE_CONTAINER:-semaphore-ops}
-docker image inspect "$image" >/dev/null 2>&1 || fail "未找到本地镜像 $image，请先 docker load"
+docker image inspect "$image" >/dev/null 2>&1 || fail "未找到本地镜像 $image，请按 README 执行 docker build 或导入对应镜像"
 if docker container inspect "$name" >/dev/null 2>&1; then
     fail "已存在 $name。重启请用 docker restart，升级请按 README 保留数据卷并重建容器"
 fi

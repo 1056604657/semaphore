@@ -1,5 +1,11 @@
 # Ansible 运维工程
 
+## 先接入一台服务器
+
+1. 在 Semaphore 项目「凭据中心」按百度云账号新建「使用密码登录」凭据，用户名填 AK，密码填 SK。再创建用户名为 `ansible` 的 SSH 密钥对。
+2. 在 [初始化脚本](bootstrap/init-ansible.sh) 里替换一行公钥，到目标机的百度云控制台以 root 执行全文。[登记主机公钥](bootstrap/README.md)后再运行任务。
+3. 在 BCC 清单中分别选择云凭据和 SSH 用户凭据。将本目录作为 GitLab 仓库根目录，按[模板说明](#在-semaphore-中配置)添加连通性和巡检任务。
+
 ## 在家验证
 
 在装有 Docker、OpenSSH 客户端和 Python 3.12 的 Linux 机器上，从本目录运行以下命令。首次执行需要联网下载依赖和 Rocky 镜像。

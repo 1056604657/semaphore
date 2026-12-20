@@ -1,5 +1,5 @@
 <template>
-  <div class="ops-page audit" :class="{ night: $vuetify.theme.dark }">
+  <div class="ops-page audit">
     <OpsPageHeader icon="mdi-clipboard-text-search-outline" :title="tr('title')">
       <v-btn icon :aria-label="$t('assets.read')" :title="$t('assets.read')"
         :disabled="busy" @click="fetchPage(page)">
@@ -76,7 +76,7 @@
       </section>
     </main>
     <v-dialog :value="!!selected" max-width="730" scrollable @input="close">
-      <v-card v-if="selected" class="record" :class="{ night: $vuetify.theme.dark }">
+      <v-card v-if="selected" class="record">
         <v-card-title>
           <div>{{ selected.host || tr('details') }}<small>{{ selected.ip }}</small></div>
           <v-spacer />
@@ -269,22 +269,12 @@ export default {
 
 <style scoped lang="scss">
 .audit, .record {
-  --paper: #fff;
-  --base: #f4f7fb;
-  --ink: #1b2e49;
-  --muted: #657690;
-  --line: #dfe6ef;
-  --accent: #205fc9;
-  --hover: #edf4ff;
-  &.night {
-    --paper:#202833; --base:#181e28; --ink:#e3eaf5; --muted:#adbbcf;
-    --line:#394453; --accent:#93bbff; --hover:#263850;
-  }
-  color:var(--ink); background:var(--paper);
-  small { display:block; color:var(--muted); font-size:12px; line-height:1.65; }
+
+  color:var(--ops-ink); background:var(--ops-surface);
+  small { display:block; color:var(--ops-muted); font-size:12px; line-height:1.65; }
   .badge {
     display:inline-flex; align-items:center; font-weight:500; line-height:1.5;
-    font-size:12px; color:var(--muted); background:var(--base);
+    font-size:12px; color:var(--ops-muted); background:var(--ops-canvas);
     padding:3px 9px; border-radius:6px; white-space:nowrap;
     &::before {
       content:''; width:6px; height:6px; border-radius:50%; background:currentColor;
@@ -301,32 +291,32 @@ export default {
   background:var(--ops-canvas);
   font-size:14px;
 
-  p, footer { color:var(--muted); }
+  p, footer { color:var(--ops-muted); }
   form {
     display:grid; align-items:center; grid-template-columns: minmax(220px,1fr) 120px
       repeat(2,166px) auto auto; gap:10px; margin-bottom:20px;
-    .v-input { min-width:0; background:var(--paper); font-size:14px; }
+    .v-input { min-width:0; background:var(--ops-surface); font-size:14px; }
   }
-  section { overflow:hidden; background:var(--paper); border:1px solid var(--line);
+  section { overflow:hidden; background:var(--ops-surface); border:1px solid var(--ops-edge);
     border-radius:12px; }
-  .tabs { display:flex; overflow:auto; padding:0 12px; border-bottom:1px solid var(--line); }
+  .tabs { display:flex; overflow:auto; padding:0 12px; border-bottom:1px solid var(--ops-edge); }
   .tabs button {
-    padding:18px 11px; color:var(--muted); font-size:13px; white-space:nowrap;
+    padding:18px 11px; color:var(--ops-muted); font-size:13px; white-space:nowrap;
     border-bottom:3px solid transparent;
-    &:hover { color:var(--accent); }
-    &.active { color:var(--accent); border-color:var(--accent); font-weight:600; }
-    strong { font-size:12px; background:var(--base); border-radius:6px; padding:3px 6px; }
+    &:hover { color:var(--ops-accent); }
+    &.active { color:var(--ops-accent); border-color:var(--ops-accent); font-weight:600; }
+    strong { font-size:12px; background:var(--ops-canvas); border-radius:6px; padding:3px 6px; }
   }
   .scroll { overflow:auto; }
   table { width:100%; border-collapse:collapse; font-size:13px; text-align:left; }
-  td, th { padding:13px 15px; border-bottom:1px solid var(--line); white-space:nowrap;
+  td, th { padding:13px 15px; border-bottom:1px solid var(--ops-edge); white-space:nowrap;
     max-width:230px; overflow:hidden; text-overflow:ellipsis; }
-  th { background:var(--base); font-size:12px; color:var(--muted); font-weight:600; }
-  .host { color:var(--accent); font-weight:600; font-size:14px; }
-  tbody tr { cursor:pointer; &:hover { background:var(--hover); } }
+  th { background:var(--ops-canvas); font-size:12px; color:var(--ops-muted); font-weight:600; }
+  .host { color:var(--ops-accent); font-weight:600; font-size:14px; }
+  tbody tr { cursor:pointer; &:hover { background:var(--ops-tint); } }
   footer { display:flex; align-items:center; justify-content:space-between;
     padding:12px 16px; flex-wrap:wrap; }
-  .empty { padding:70px 18px; text-align:center; color:var(--muted); h3 { margin:14px 0; } }
+  .empty { padding:70px 18px; text-align:center; color:var(--ops-muted); h3 { margin:14px 0; } }
   @media(max-width:1250px) {
     form { grid-template-columns:1fr 1fr auto auto; }
     form > :first-child { grid-column:span 3; }
@@ -338,14 +328,14 @@ export default {
 }
 .record {
   .v-card__title { gap:10px; word-break:break-word; }
-  .v-card__text { color:var(--ink); }
-  .v-card__actions { padding:12px 22px; border-top:1px solid var(--line); }
-  dl { display:grid; grid-template-columns:1fr 1fr; gap:10px; background:var(--base);
+  .v-card__text { color:var(--ops-ink); }
+  .v-card__actions { padding:12px 22px; border-top:1px solid var(--ops-edge); }
+  dl { display:grid; grid-template-columns:1fr 1fr; gap:10px; background:var(--ops-canvas);
     padding:15px; border-radius:10px; margin-bottom:18px; }
-  dt, time { color:var(--muted); font-size:12px; }
+  dt, time { color:var(--ops-muted); font-size:12px; }
   dd, .step { overflow-wrap:anywhere; }
   .step { display:grid; grid-template-columns:74px minmax(0,1fr) auto; align-items:center;
-    border-bottom:1px solid var(--line); padding:13px 0; }
+    border-bottom:1px solid var(--ops-edge); padding:13px 0; }
   time { font-family:monospace; }
   @media(max-width:540px) {
     dl { grid-template-columns:1fr; }

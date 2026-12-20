@@ -12,6 +12,12 @@ import AzureKvIcon from '../components/AzureKvIcon.vue';
 Vue.use(Vuetify);
 
 export default new Vuetify({
+  theme: {
+    themes: {
+      light: { primary: '#205bc2' },
+      dark: { primary: '#83b6ff' },
+    },
+  },
   icons: {
     values: {
       tofu: {

@@ -1,7 +1,8 @@
-# Use the built-in Dockerfile frontend. An external syntax image needs a registry.
-ARG NODE_IMAGE=node:24-alpine
-ARG GO_IMAGE=golang:1.26.4-alpine
-ARG RUNTIME_IMAGE=semaphoreui/semaphore:v2.20.26
+# Build with Docker's built-in frontend. Pin the upstream manifest digests
+# on the domestic mirror. The three image arguments also accept private mirrors.
+ARG NODE_IMAGE=docker.m.daocloud.io/library/node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+ARG GO_IMAGE=docker.m.daocloud.io/library/golang:1.26.4-alpine@sha256:3ad57304ad93bbec8548a0437ad9e06a455660655d9af011d58b993f6f615648
+ARG RUNTIME_IMAGE=docker.m.daocloud.io/semaphoreui/semaphore:v2.20.26@sha256:354676eb4ccf7e0cf136a68bbe59d1bce1dce63d286af84cb212177eecb6e33e
 ARG OFFLINE=0
 
 # These two targets are exported by offline.sh. Dependencies must live in
@@ -14,13 +15,15 @@ COPY web/package.json web/package-lock.json ./
 RUN if [ "$OFFLINE" = 1 ]; then \
       test -x node_modules/.bin/vue-cli-service; \
     else \
-      npm ci --registry="$NPM_REGISTRY" --no-fund --no-audit --ignore-scripts \
+      npm ci --registry="$NPM_REGISTRY" --replace-registry-host=always --no-fund --no-audit --ignore-scripts \
         && npm cache clean --force; \
     fi
 
 FROM ${GO_IMAGE} AS go-deps
 ARG OFFLINE
 ARG GOPROXY=https://goproxy.cn
+# The first token identifies the signing key. The URL is the network endpoint.
+ARG GOSUMDB="sum.golang.org https://goproxy.cn/sumdb/sum.golang.org"
 ENV GOTOOLCHAIN=local
 WORKDIR /src
 COPY go.mod go.sum ./

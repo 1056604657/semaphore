@@ -26,22 +26,6 @@ export default {
 
 <style lang="scss">
 .ops-page {
-  --ops-edge: #dfe6ef;
-  --ops-ink: #192f4a;
-  --ops-muted: #526680;
-  --ops-accent: #205bc2;
-  --ops-tint: #edf4ff;
-  --ops-surface: #fff;
-  --ops-canvas: #f5f7fb;
-  .theme--dark & {
-    --ops-edge: #38475c;
-    --ops-ink: #ebf1fa;
-    --ops-muted: #b5c3d6;
-    --ops-accent: #a5c8ff;
-    --ops-tint: #233d63;
-    --ops-surface: #202c3d;
-    --ops-canvas: #151e2c;
-  }
   min-height: 100vh;
   background: var(--ops-canvas);
   color: var(--ops-ink);
