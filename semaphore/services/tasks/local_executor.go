@@ -86,6 +86,7 @@ type LocalExecutor struct {
 	// runner host and then dispatch them into a Pod).
 	preparedEnv       []string
 	assetCapture      *assetCapture
+	hostAudit         *hostAuditCapture
 	preparedArgsMap   map[string][]string
 	preparedInputs    map[string]string
 	preparedParams    any
@@ -840,7 +841,7 @@ func (t *LocalExecutor) Run(username string, incomingVersion *string, alias stri
 		return err
 	}
 
-	if t.assetCapture != nil {
+	if t.assetCapture != nil || t.hostAudit != nil {
 		finish := t.startAssetCapture()
 		defer finish()
 	}

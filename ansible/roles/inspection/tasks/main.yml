@@ -9,18 +9,21 @@
       - service_mgr
 
 - name: 读取系统标识
+  tags: [semaphore_audit_release]
   ansible.builtin.command: cat /etc/os-release
   register: os_release
   check_mode: false
   changed_when: false
 
 - name: 读取系统负载
+  tags: [semaphore_audit_load]
   ansible.builtin.command: cat /proc/loadavg
   register: load_average
   check_mode: false
   changed_when: false
 
 - name: 读取文件系统使用率
+  tags: [semaphore_audit_filesystems]
   ansible.builtin.include_tasks: storage.yml
   loop:
     - { label: 空间, flag: -Pk }
@@ -29,9 +32,11 @@
     loop_var: disk_check
 
 - name: 核对系统服务及时间同步
+  tags: [semaphore_audit_services]
   ansible.builtin.include_tasks: services.yml
 
 - name: 读取所有已安装内核版本
+  tags: [semaphore_audit_kernels]
   ansible.builtin.command: rpm -q kernel-core --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}\n'
   register: installed_kernels
   check_mode: false
@@ -49,6 +54,7 @@
   no_log: true
 
 - name: 输出逐机巡检摘要
+  tags: [semaphore_audit_summary]
   ansible.builtin.debug:
     msg:
       主机: "{{ inventory_hostname }}"

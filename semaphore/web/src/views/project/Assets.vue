@@ -115,6 +115,13 @@
           <div>{{ selected.hostname || selected.id }}
             <small class="ip">{{ selected.ip }}</small></div>
           <v-spacer />
+          <v-btn v-if="user && user.can_read_audit_log && !snapshot.demo"
+            small text color="primary" :to="{
+              path: '/project/' + projectId + '/host-audit',
+              query: { instance: selected.id },
+            }">
+            <v-icon small left>mdi-history</v-icon>{{ $t('hostAudit.title') }}
+          </v-btn>
           <v-btn icon :aria-label="label('close')" @click="selected = null">
             <v-icon>mdi-close</v-icon>
           </v-btn>
@@ -191,7 +198,7 @@ import { USER_PERMISSIONS } from '@/lib/constants';
 
 export default {
   mixins: [PermissionsCheck],
-  props: { projectId: Number },
+  props: { projectId: Number, user: Object },
   data() {
     return {
       inventory: null,

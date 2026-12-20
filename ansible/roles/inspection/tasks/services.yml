@@ -1,5 +1,6 @@
 ---
 - name: 查询 systemd 失败服务
+  tags: [semaphore_audit_failedUnits]
   ansible.builtin.command: systemctl list-units --type=service --state=failed --plain --no-legend --no-pager
   register: failed_units
   check_mode: false
@@ -8,6 +9,7 @@
   when: ansible_facts['service_mgr'] == 'systemd'
 
 - name: 查询系统时间同步状态
+  tags: [semaphore_audit_timeSync]
   ansible.builtin.command: timedatectl show -p NTPSynchronized --value
   register: ntp_state
   check_mode: false

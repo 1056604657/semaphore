@@ -362,6 +362,8 @@ func Route(
 
 	projectUserAPI := authenticatedAPI.PathPrefix("/project/{project_id}").Subrouter()
 	projectUserAPI.Use(projects.ProjectMiddleware, projects.GetMustCanMiddleware(db.CanManageProjectResources))
+	projectUserAPI.Path("/host-audit").Handler(auditLogMiddleware(http.HandlerFunc(projects.HostAuditList))).Methods("GET")
+	projectUserAPI.Path("/host-audit/{run_id}/{host_index}").Handler(auditLogMiddleware(http.HandlerFunc(projects.HostAuditDetail))).Methods("GET")
 
 	projectUserAPI.Path("/events").HandlerFunc(getAllEvents).Methods("GET", "HEAD")
 	projectUserAPI.HandleFunc("/events/last", getLastEvents).Methods("GET", "HEAD")

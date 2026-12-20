@@ -1,5 +1,6 @@
 ---
 - name: 要求明确指定执行范围
+  tags: [semaphore_audit_scope]
   ansible.builtin.assert:
     that:
       - ansible_limit | default('') | trim | length > 0
@@ -7,12 +8,14 @@
     quiet: true
 
 - name: 通过 SSH 核对实际用户（此步不依赖远端 Python）
+  tags: [semaphore_audit_login]
   ansible.builtin.raw: id -un
   register: login_check
   check_mode: false
   changed_when: false
 
 - name: 拒绝使用其他身份执行日常任务
+  tags: [semaphore_audit_identity]
   ansible.builtin.assert:
     that: login_check.stdout | trim == 'ansible'
     fail_msg: 当前连接用户应为 ansible，请核对清单及凭据。

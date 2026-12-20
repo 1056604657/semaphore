@@ -17,6 +17,7 @@ import Settings from '../views/project/Settings.vue';
 import Templates from '../views/project/Templates.vue';
 import TemplateView from '../views/project/TemplateView.vue';
 import Environment from '../views/project/Environment.vue';
+import HostAudit from '../views/project/HostAudit.vue';
 import Assets from '../views/project/Assets.vue';
 import Inventory from '../views/project/Inventory.vue';
 import Keys from '../views/project/Keys.vue';
@@ -163,6 +164,10 @@ const routes = [
   {
     path: '/project/:projectId/environment',
     component: Environment,
+  },
+  {
+    path: '/project/:projectId/host-audit',
+    component: HostAudit,
   },
   {
     path: '/project/:projectId/assets',

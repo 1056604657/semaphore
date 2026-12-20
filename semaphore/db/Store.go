@@ -642,6 +642,7 @@ type Store interface {
 	WorkflowRoleManager
 	InventoryManager
 	AssetStore
+	HostAuditStore
 	RepositoryManager
 	HostConfigManager
 	EnvironmentManager

@@ -21,11 +21,6 @@ type assetCapture struct {
 }
 
 func (t *TaskRunner) configureAssetCapture(local *LocalExecutor, inv db.Inventory, targets []bcc.Target, result bcc.Result, playbook string) {
-	switch filepath.Base(playbook) {
-	case "connectivity.yml", "inspection.yml":
-	default:
-		return
-	}
 	selected := map[bcc.Target]bool{}
 	for _, target := range targets {
 		selected[target] = true
@@ -37,12 +32,18 @@ func (t *TaskRunner) configureAssetCapture(local *LocalExecutor, inv db.Inventor
 		}
 	}
 	at := time.Now().UTC()
-	local.assetCapture = &assetCapture{hosts: hosts, save: func(data map[string]assets.Observation) error {
+	local.assetCapture = &assetCapture{hosts: hosts}
+	switch filepath.Base(playbook) {
+	case "connectivity.yml", "inspection.yml":
+	default:
+		return
+	}
+	local.assetCapture.save = func(data map[string]assets.Observation) error {
 		return assets.Record(t.pool.store, inv, t.Task, hosts, at, data)
-	}}
+	}
 }
 
-// Only the two company playbooks receive this per-run plugin directory. Never
+// Local Ansible runs receive a per-run notification plugin. Never
 // parse stdout, which can contain secrets, translated messages and ANSI codes.
 func (t *LocalExecutor) startAssetCapture() func() {
 	dir, err := os.MkdirTemp("", "semaphore-assets-")
@@ -50,7 +51,11 @@ func (t *LocalExecutor) startAssetCapture() func() {
 		t.Log("Cannot prepare asset capture")
 		return func() {}
 	}
-	if os.WriteFile(filepath.Join(dir, "semaphore_assets.py"), []byte(assetCallback), 0600) != nil {
+	source := assetCallback + auditCallback
+	if t.assetCapture != nil && t.assetCapture.save != nil {
+		source += "\n    capture_assets = True\n"
+	}
+	if os.WriteFile(filepath.Join(dir, "semaphore_assets.py"), []byte(source), 0600) != nil {
 		os.RemoveAll(dir)
 		t.Log("Cannot install asset callback")
 		return func() {}
@@ -65,6 +70,15 @@ func (t *LocalExecutor) startAssetCapture() func() {
 	t.preparedEnv = append(env, ansibleCallbackPluginsEnv+"="+path, "SEMAPHORE_ASSET_DIR="+dir)
 	return func() {
 		defer os.RemoveAll(dir)
+		if t.hostAudit != nil {
+			if err := t.hostAudit.read(dir); err != nil {
+				t.hostAudit.partial = true
+				t.Log("Host audit callback incomplete")
+			}
+		}
+		if t.assetCapture == nil || t.assetCapture.save == nil {
+			return
+		}
 		data := map[string]assets.Observation{}
 		for _, h := range t.assetCapture.hosts {
 			o, err := readObservation(dir, h.Hostname)
@@ -129,6 +143,8 @@ class CallbackModule(CallbackBase):
         super().__init__(*args, **kwargs)
         self.rows = {}
 
+    capture_assets = False
+
     def write(self, result, **values):
         host = result._host.get_name()
         row = self.rows.setdefault(host, {})
@@ -140,10 +156,14 @@ class CallbackModule(CallbackBase):
         os.replace(path + ".tmp", path)
 
     def v2_runner_on_unreachable(self, result):
-        if result._task.action.split(".")[-1] in ("raw", "ping", "setup"):
+        self.audit(result, 'unreachable')
+        if self.capture_assets and result._task.action.split(".")[-1] in ("raw", "ping", "setup"):
             self.write(result, ssh="unreachable")
 
     def v2_runner_on_ok(self, result):
+        self.audit(result, 'changed' if result._result.get('changed') else 'ok')
+        if not self.capture_assets:
+            return
         action = result._task.action.split(".")[-1]
         tags = result._task.tags
         data = result._result

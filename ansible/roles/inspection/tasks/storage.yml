@@ -9,10 +9,12 @@
   changed_when: false
 
 - name: "输出{{ disk_check.label }}使用率"
+  tags: [semaphore_audit_usage]
   ansible.builtin.debug:
     var: disk_report.stdout_lines
 
 - name: "列出{{ disk_check.label }}使用率达到阈值的文件系统"
+  tags: [semaphore_audit_threshold]
   ansible.builtin.debug:
     msg: "告警（阈值 {{ inspection_disk_warn_percent }}%） {{ item }}"
   loop: "{{ disk_report.stdout_lines[1:] }}"

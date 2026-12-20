@@ -274,6 +274,9 @@ func (t *TaskRunner) run() {
 	// can be exposed to the playbook as SEMAPHORE_JWT. Remote runners receive
 	// the JWT inside the JobData payload returned by the API.
 	if localJob, ok := t.job.(*LocalExecutor); ok {
+		if t.Template.App == db.AppAnsible {
+			defer t.beginHostAudit(localJob, username)()
+		}
 
 		secret, sErr := t.pool.encryptionService.GetTaskSurveySecrets(t.Task.ProjectID, t.Task.ID)
 		if sErr != nil {
