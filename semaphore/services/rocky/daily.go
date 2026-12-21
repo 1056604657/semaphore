@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/semaphoreui/semaphore/db"
@@ -43,7 +44,17 @@ type Step struct {
 	Partial bool   `json:"partial,omitempty"`
 }
 
+type ManualRun struct {
+	ID        string          `json:"id"`
+	User      int             `json:"user"`
+	Requested int64           `json:"requested"`
+	Templates []int           `json:"templates,omitempty"`
+	Bindings  map[int]string  `json:"bindings,omitempty"`
+	Steps     [stepCount]Step `json:"steps"`
+}
+
 type Daily struct {
+	Manual *ManualRun `json:"manual,omitempty"`
 	Settings
 	Owner    int             `json:"owner"`
 	Saved    int64           `json:"saved"`
@@ -117,6 +128,72 @@ func binding(store db.Store, project, user, id int) (db.Inventory, string, error
 	return inv, fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%s", inv.ID, *inv.SSHKeyID, inv.Inventory)))), nil
 }
 
+func scope(store db.Store, project, user int, templates []int) (map[int]string, error) {
+	if len(templates) == 0 {
+		return nil, db.ErrInvalidOperation
+	}
+	bindings := map[int]string{}
+	seen := map[int]bool{}
+	for _, id := range templates {
+		inv, hash, err := binding(store, project, user, id)
+		if err != nil || seen[inv.ID] {
+			return nil, db.ErrInvalidOperation
+		}
+		seen[inv.ID] = true
+		bindings[id] = hash
+	}
+	return bindings, nil
+}
+
+func (step Step) active() bool {
+	return step.Status == "pending" || step.Status == "running" || step.Status == "queued"
+}
+
+func (d Daily) Busy() bool {
+	return slices.ContainsFunc(d.Steps[:], Step.active) || (d.Manual != nil && slices.ContainsFunc(d.Manual.Steps[:], Step.active))
+}
+
+// Requests use a separate grant and cursor. Running an action must not enable
+// a timer, change its owner, or consume the scheduled occurrence for today.
+func RequestRun(store db.Store, row db.RockyDaily, user int, action string, templates []int, confirm bool, now time.Time) error {
+	d, err := ParseDaily(row)
+	if err != nil {
+		return err
+	}
+	if d.Busy() {
+		return db.ErrInvalidOperation
+	}
+	if _, ok := manager(store, row.Project, user); !ok {
+		return db.ErrInvalidOperation
+	}
+	m := &ManualRun{ID: fmt.Sprintf("manual:%d:", row.Revision+1), User: user, Requested: now.UnixMilli()}
+	for i, name := range []string{"feed", "assets", "inspection", "report"} {
+		if action == "all" || name == action {
+			m.Steps[i].Status = "pending"
+		} else if d.Manual != nil && d.Manual.Steps[i].Started > 0 {
+			// Retain the last completed result for other rows, never their grants.
+			m.Steps[i] = d.Manual.Steps[i]
+		}
+	}
+	if !slices.ContainsFunc(m.Steps[:], Step.active) {
+		return db.ErrInvalidOperation
+	}
+	if m.Steps[InspectionStep].active() {
+		if !confirm {
+			return db.ErrInvalidOperation
+		}
+		m.Bindings, err = scope(store, row.Project, user, templates)
+		if err != nil {
+			return err
+		}
+		m.Templates = templates
+	} else if len(templates) > 0 {
+		return db.ErrInvalidOperation
+	}
+	d.Manual = m
+	return d.save(store, row, nil)
+}
+
 func Configure(store db.Store, row db.RockyDaily, user int, s Settings, now time.Time) error {
 	d, err := ParseDaily(row)
 	if err != nil {
@@ -138,30 +215,25 @@ func Configure(store db.Store, row db.RockyDaily, user int, s Settings, now time
 	if _, ok := manager(store, row.Project, user); !ok {
 		return db.ErrInvalidOperation
 	}
-	d.Bindings = map[int]string{}
-	if s.Timers[InspectionStep].Enabled {
-		if len(s.Templates) == 0 {
-			return db.ErrInvalidOperation
-		}
-		seen := map[int]bool{}
-		for _, id := range s.Templates {
-			inv, hash, e := binding(store, row.Project, user, id)
-			if e != nil || seen[inv.ID] {
-				return db.ErrInvalidOperation
-			}
-			seen[inv.ID] = true
-			d.Bindings[id] = hash
-		}
+	if d.Busy() {
+		return db.ErrInvalidOperation
 	}
-	for _, step := range d.Steps {
-		if step.Status == "running" || step.Status == "queued" {
-			return db.ErrInvalidOperation
+	d.Bindings = nil
+	if s.Timers[InspectionStep].Enabled {
+		d.Bindings, err = scope(store, row.Project, user, s.Templates)
+		if err != nil {
+			return err
 		}
 	}
 	d.Settings = s
 	d.Saved = now.UnixMilli()
 	d.Owner = user
 	return d.save(store, row, nil)
+}
+
+func ManualInspection(task db.Task) bool {
+	marker, _ := task.Params[InspectionMarker].(string)
+	return strings.HasPrefix(marker, "manual:")
 }
 
 func AuthorizedInspection(store db.Store, task db.Task, loaded *db.Inventory) bool {
@@ -173,17 +245,38 @@ func AuthorizedInspection(store db.Store, task db.Task, loaded *db.Inventory) bo
 		return false
 	}
 	d, err := ParseDaily(row)
-	if err != nil || !d.Timers[InspectionStep].Enabled || d.Owner != *task.UserID || task.Params[InspectionMarker] != d.Bindings[task.TemplateID] {
+	if err != nil {
 		return false
 	}
-	if _, ok := manager(store, row.Project, d.Owner); !ok {
+	owner, expected := d.Owner, d.Bindings[task.TemplateID]
+	prefix := ""
+	if ManualInspection(task) {
+		m := d.Manual
+		if m == nil {
+			return false
+		}
+		step := m.Steps[InspectionStep]
+		if step.Status != "running" && step.Status != "queued" {
+			return false
+		}
+		if step.Status == "queued" && !slices.Contains(step.Tasks, task.ID) {
+			return false
+		}
+		owner, expected, prefix = m.User, m.Bindings[task.TemplateID], m.ID
+	} else if !d.Timers[InspectionStep].Enabled {
 		return false
 	}
-	inv, hash, err := binding(store, row.Project, d.Owner, task.TemplateID)
+	if owner != *task.UserID || expected == "" || task.Params[InspectionMarker] != prefix+expected {
+		return false
+	}
+	if _, ok := manager(store, row.Project, owner); !ok {
+		return false
+	}
+	inv, hash, err := binding(store, row.Project, owner, task.TemplateID)
 	if loaded != nil && (inv.ID != loaded.ID || inv.Inventory != loaded.Inventory || loaded.SSHKeyID == nil || inv.SSHKeyID == nil || *loaded.SSHKeyID != *inv.SSHKeyID) {
 		return false
 	}
-	return err == nil && hash == d.Bindings[task.TemplateID]
+	return err == nil && hash == expected
 }
 
 type Enqueue func(context.Context, db.Task, db.User) (db.Task, error)
@@ -195,7 +288,7 @@ type Scheduler struct {
 }
 
 func (s Scheduler) Run(ctx context.Context) {
-	ticker := time.NewTicker(30 * time.Second)
+	ticker := time.NewTicker(4 * time.Second)
 	defer ticker.Stop()
 	for {
 		rows, err := s.Store.ListRockyDaily()
@@ -227,19 +320,31 @@ func (s Scheduler) tick(ctx context.Context, row db.RockyDaily, now time.Time) e
 	}
 	local := now.In(time.FixedZone("UTC+8", 8*3600))
 	date := local.Format("2006-01-02")
+	// Finish any active work before claiming another step, including across midnight.
+	if m := d.Manual; m != nil {
+		for i := range m.Steps {
+			step := &m.Steps[i]
+			if !step.active() {
+				continue
+			}
+			if step.Status != "pending" {
+				return s.monitor(row, &d, i, step, now)
+			}
+			*step = Step{Day: date, Started: now.UnixMilli(), Status: "running"}
+			if now.Sub(time.UnixMilli(m.Requested)) >= 3*time.Hour {
+				step.Status = "timeout"
+				return d.finish(s.Store, row, step, nil)
+			}
+			return s.start(ctx, row, &d, i, step, m.User)
+		}
+	}
+	for i := range d.Steps {
+		if d.Steps[i].active() {
+			return s.monitor(row, &d, i, &d.Steps[i], now)
+		}
+	}
 	for i, t := range d.Timers {
 		step := &d.Steps[i]
-		if step.Status == "running" || step.Status == "queued" {
-			if now.Sub(time.UnixMilli(step.Started)) > 3*time.Hour {
-				step.Status = "timeout"
-			} else if step.Status == "queued" {
-				step.Status = s.check(row.Project, i, *step)
-			}
-			if step.Status == "running" || step.Status == "queued" {
-				return nil
-			}
-			return d.save(s.Store, row, nil)
-		}
 		if !t.Enabled || step.Day == date || local.Format("15:04") < t.Time {
 			continue
 		}
@@ -252,22 +357,55 @@ func (s Scheduler) tick(ctx context.Context, row db.RockyDaily, now time.Time) e
 			step.Status = "missed"
 			return d.save(s.Store, row, nil)
 		}
-		if err = d.save(s.Store, row, nil); err != nil {
-			return err
-		}
-		row.Revision++
-		owner, ok := manager(s.Store, row.Project, d.Owner)
-		var report *string
-		if !ok {
-			step.Status = "permission"
-		} else {
-			work, cancel := context.WithTimeout(ctx, 20*time.Minute)
-			defer cancel()
-			step.Status, report = s.execute(work, row.Project, i, d, step, owner)
-		}
-		return d.save(s.Store, row, report)
+		return s.start(ctx, row, &d, i, step, d.Owner)
 	}
 	return nil
+}
+
+func (s Scheduler) monitor(row db.RockyDaily, d *Daily, i int, step *Step, now time.Time) error {
+	if now.Sub(time.UnixMilli(step.Started)) > 3*time.Hour {
+		step.Status = "timeout"
+	} else if step.Status == "queued" {
+		step.Status = s.check(row.Project, i, *step)
+	}
+	if step.active() {
+		return nil
+	}
+	return d.finish(s.Store, row, step, nil)
+}
+
+func (s Scheduler) start(ctx context.Context, row db.RockyDaily, d *Daily, i int, step *Step, user int) error {
+	if err := d.save(s.Store, row, nil); err != nil {
+		return err
+	}
+	row.Revision++
+	owner, ok := manager(s.Store, row.Project, user)
+	var report *string
+	if !ok {
+		step.Status = "permission"
+	} else {
+		work, cancel := context.WithTimeout(ctx, 20*time.Minute)
+		defer cancel()
+		step.Status, report = s.execute(work, row.Project, i, d, step, owner)
+	}
+	return d.finish(s.Store, row, step, report)
+}
+
+func (d *Daily) finish(store db.RockyStore, row db.RockyDaily, step *Step, report *string) error {
+	if m := d.Manual; m != nil && !step.active() {
+		if step.Status != "success" && step.Status != "partial" {
+			for i := range m.Steps {
+				if m.Steps[i].Status == "pending" {
+					m.Steps[i].Status = "skipped"
+				}
+			}
+		}
+		if !slices.ContainsFunc(m.Steps[:], Step.active) {
+			m.Bindings = nil
+			m.Templates = nil
+		}
+	}
+	return d.save(store, row, report)
 }
 
 func (s Scheduler) check(project, i int, step Step) string {
@@ -300,14 +438,15 @@ func (s Scheduler) check(project, i int, step Step) string {
 	return "success"
 }
 
-func (s Scheduler) execute(ctx context.Context, project, i int, d Daily, step *Step, user db.User) (string, *string) {
+func (s Scheduler) execute(ctx context.Context, project, i int, d *Daily, step *Step, user db.User) (string, *string) {
+	manual := d.Manual != nil && step == &d.Manual.Steps[i]
 	switch i {
 	case FeedStep:
 		f, err := s.Store.GetRockyFeed()
 		if err != nil {
 			return "failed", nil
 		}
-		if !f.Running && !f.Failed && f.Completed >= step.Started-int64(time.Hour/time.Millisecond) {
+		if !manual && !f.Running && !f.Failed && f.Completed >= step.Started-int64(time.Hour/time.Millisecond) {
 			return "success", nil
 		}
 		if RequestSync(s.Store) != nil {
@@ -347,9 +486,13 @@ func (s Scheduler) execute(ctx context.Context, project, i int, d Daily, step *S
 		}
 		return "success", nil
 	case InspectionStep:
-		for _, id := range d.Templates {
+		templates, bindings := d.Templates, d.Bindings
+		if manual {
+			templates, bindings = d.Manual.Templates, d.Manual.Bindings
+		}
+		for _, id := range templates {
 			inv, hash, err := binding(s.Store, project, user.ID, id)
-			if err != nil || hash != d.Bindings[id] {
+			if err != nil || hash != bindings[id] {
 				step.Partial = true
 				continue
 			}
@@ -364,6 +507,10 @@ func (s Scheduler) execute(ctx context.Context, project, i int, d Daily, step *S
 			}
 			if task == nil {
 				continue
+			}
+			if manual {
+				task.Params[InspectionMarker] = d.Manual.ID + hash
+				task.Message = "Manual read-only RPM inventory"
 			}
 			queued, e := s.Queue(ctx, *task, user)
 			if e != nil {

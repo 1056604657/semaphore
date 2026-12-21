@@ -46,7 +46,7 @@
       <RockyImpact :is-admin="isAdmin" :user-permissions="userPermissions"
         @refresh="load(1)" v-if="manager" v-show="impact" :url="url"
         :feed="feed" :date="date" :project-id="projectId" :now="now"
-        :key="[projectId, feed.updated, feed.completed, feed.running].join('-')" />
+        :key="projectId" />
       <section v-show="!impact || !manager">
         <div class="tools">
           <v-text-field outlined dense clearable hide-details prepend-inner-icon="mdi-magnify"

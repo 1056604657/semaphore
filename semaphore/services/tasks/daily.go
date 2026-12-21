@@ -21,7 +21,7 @@ import (
 // A fixed, isolated play. Never execute project Git content, hooks, inventory
 // variables, extra arguments or user-supplied commands on a timer.
 const dailyPlay = `---
-- name: Scheduled read-only RPM inventory
+- name: Read-only RPM inventory
   hosts: managed
   gather_facts: false
   become: false
@@ -61,6 +61,10 @@ func (p *TaskPool) AddDailyInspection(ctx context.Context, task db.Task, user db
 	if util.Config.IsUseRemoteRunner() || !rocky.AuthorizedInspection(p.store, task, nil) {
 		return db.Task{}, db.ErrInvalidOperation
 	}
+	if rocky.ManualInspection(task) {
+		ctx = audit.WithActor(ctx, audit.UserActor(user.ID, user.Username, "", ""))
+		return p.addTask(ctx, audit.TriggerAPI, task, &user.ID, user.Username, task.ProjectID, false, nil)
+	}
 	ctx = audit.WithActor(ctx, audit.SystemActor(audit.ComponentScheduler))
 	return p.addTask(ctx, audit.TriggerSchedule, task, &user.ID, user.Username, task.ProjectID, false, nil)
 }
@@ -68,12 +72,12 @@ func (p *TaskPool) AddDailyInspection(ctx context.Context, task db.Task, user db
 func (t *TaskRunner) runDailyInspection(username string) {
 	local, ok := t.job.(*LocalExecutor)
 	if !ok || !rocky.AuthorizedInspection(t.pool.store, t.Task, &t.Inventory) || t.Inventory.SSHKey.Type != db.AccessKeySSH || time.Since(t.Task.Created) > time.Hour {
-		t.Log("Scheduled inspection expired or authorization changed")
+		t.Log("Built-in inspection expired or authorization changed")
 		t.SetStatus(task_logger.TaskFailStatus)
 		return
 	}
 	if err := t.prepareCloudInventory(); err != nil {
-		t.Log("Scheduled inspection failed cloud target validation")
+		t.Log("Built-in inspection failed cloud target validation")
 		t.SetStatus(task_logger.TaskFailStatus)
 		return
 	}
@@ -108,7 +112,7 @@ func (t *TaskRunner) runDailyInspection(username string) {
 		}
 	}()
 	t.SetStatus(task_logger.TaskRunningStatus)
-	t.Log("Scheduled inspection: collecting system facts and installed RPM versions")
+	t.Log("Read-only inspection: collecting system facts and installed RPM versions")
 	finish := t.beginHostAudit(local, username)
 	local.hostAudit.base.Playbook = "Built-in RPM inspection"
 	err = local.collectDaily(ctx, key.SSHAgent.SocketFile)

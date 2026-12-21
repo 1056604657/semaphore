@@ -5,7 +5,8 @@
         <h3>{{ t('scope') }}</h3>
         <p>{{ t('help') }}</p>
       </div>
-      <RockyDaily v-bind="$attrs" :url="url" :project-id="projectId" />
+      <RockyDaily v-bind="$attrs" :url="url" :project-id="projectId"
+        @completed="completed" />
       <v-btn depressed color="primary" data-testid="rocky-impact"
         :disabled="!feed.updated || feed.running" :loading="busy" @click="check">
         <v-icon small left>mdi-shield-search</v-icon>{{ t('check') }}
@@ -148,6 +149,7 @@ export default {
   data() {
     return {
       result: null,
+      request: 0,
       daily: false,
       reading: false,
       busy: false,
@@ -160,21 +162,11 @@ export default {
       hostPage: 1,
     };
   },
-  async created() {
-    this.reading = true;
-    try {
-      const { data } = await axios.get(`${this.url}/daily`, { params: { report: 1 } });
-      if (data.report && this.reading) {
-        this.daily = true;
-        this.result = summarizeImpact(data.report);
-      }
-    } catch {
-      if (this.reading) this.failed = 'error';
-    } finally {
-      this.reading = false;
-    }
+  watch: {
+    feedVersion: { immediate: true, handler() { this.readLatest(); } },
   },
   computed: {
+    feedVersion() { return [this.feed.updated, this.feed.completed, this.feed.running].join('-'); },
     byId() { return new Map(this.result.items.map((item) => [item.id, item])); },
     stale() {
       return this.now - Date.parse(this.result.at) > 86400000
@@ -207,7 +199,33 @@ export default {
   },
   methods: {
     t(key, args) { return this.$t(`rocky.${key}`, args); },
+    completed() {
+      this.$emit('refresh');
+      this.readLatest();
+    },
+    async readLatest() {
+      this.request += 1;
+      const seq = this.request;
+      this.reading = true;
+      this.failed = '';
+      try {
+        const { data } = await axios.get(`${this.url}/daily`, { params: { report: 1 } });
+        if (seq !== this.request) return;
+        this.item = null;
+        this.query = '';
+        this.page = 1;
+        this.severity = 'allCVE';
+        this.daily = !!data.report;
+        this.result = data.report ? summarizeImpact(data.report) : null;
+      } catch {
+        if (seq === this.request) this.failed = 'error';
+      } finally {
+        if (seq === this.request) this.reading = false;
+      }
+    },
     async check() {
+      this.request += 1;
+      const seq = this.request;
       this.failed = '';
       this.reading = false;
       this.daily = false;
@@ -217,11 +235,13 @@ export default {
         const { data } = await axios.post(`${this.url}/impact`, {
           confirm: true, updated: this.feed.updated, completed: this.feed.completed,
         });
+        if (seq !== this.request) return;
         this.query = '';
         this.severity = 'allCVE';
         this.page = 1;
         this.result = summarizeImpact(data);
       } catch (e) {
+        if (seq !== this.request) return;
         const conflict = e.response && e.response.status === 409;
         this.failed = conflict ? 'conflict' : 'error';
         if (conflict) this.$emit('refresh');

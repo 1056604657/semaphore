@@ -180,6 +180,53 @@ func RockyDaily(w http.ResponseWriter, r *http.Request) {
 		helpers.WriteError(w, err)
 		return
 	}
+	if r.Method == http.MethodPost {
+		var body struct {
+			Revision  *int   `json:"revision"`
+			Action    string `json:"action"`
+			Templates []int  `json:"templates"`
+			Confirm   bool   `json:"confirm"`
+		}
+		if !helpers.Bind(w, r, &body) {
+			return
+		}
+		if body.Revision == nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if *body.Revision != row.Revision {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		d, err := rocky.ParseDaily(row)
+		if err != nil {
+			helpers.WriteError(w, err)
+			return
+		}
+		if d.Busy() {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		err = rocky.RequestRun(store, row, user.ID, body.Action, body.Templates, body.Confirm, time.Now())
+		if err != nil {
+			current, e := store.GetRockyDaily(project.ID)
+			if e == nil && current.Revision != row.Revision {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			if errors.Is(err, db.ErrInvalidOperation) {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			helpers.WriteError(w, err)
+			return
+		}
+		helpers.EventLog(r, helpers.EventLogUpdate, helpers.EventLogItem{
+			UserID: user.ID, ProjectID: project.ID, ObjectType: db.EventProject, ObjectID: project.ID,
+			Description: fmt.Sprintf("Requested manual Rocky run (%s), inspection templates %v", body.Action, body.Templates)})
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
 	if r.Method == http.MethodPut {
 		var body struct {
 			Revision int `json:"revision"`
@@ -215,5 +262,8 @@ func RockyDaily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Bindings = nil
+	if d.Manual != nil {
+		d.Manual.Bindings = nil
+	}
 	helpers.WriteJSON(w, http.StatusOK, map[string]any{"plan": d, "revision": row.Revision})
 }
