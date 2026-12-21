@@ -367,6 +367,8 @@ func runService() {
 	feedCtx, stopFeed := context.WithCancel(context.Background())
 	defer stopFeed()
 	go rocky.Run(feedCtx, store, os.Getenv("SEMAPHORE_ROCKY_FEED") == "true")
+	daily := rocky.Scheduler{Store: store, Decrypt: encryptionService, Queue: taskPool.AddDailyInspection}
+	go daily.Run(feedCtx)
 
 	secretStorageSyncScheduler.Start()
 	defer secretStorageSyncScheduler.Stop()

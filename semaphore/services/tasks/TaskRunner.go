@@ -16,6 +16,7 @@ import (
 	"github.com/semaphoreui/semaphore/services/audit"
 	"github.com/semaphoreui/semaphore/services/batch"
 	"github.com/semaphoreui/semaphore/services/bcc"
+	"github.com/semaphoreui/semaphore/services/rocky"
 	"github.com/semaphoreui/semaphore/services/server"
 	"github.com/semaphoreui/semaphore/services/tasks/hooks"
 
@@ -253,6 +254,10 @@ func (t *TaskRunner) run() {
 		}
 	}
 
+	if _, daily := t.Task.Params[rocky.InspectionMarker]; daily {
+		t.runDailyInspection(username)
+		return
+	}
 	if _, script := t.Task.Params[batch.Marker]; script {
 		t.runScript(username)
 		return
@@ -684,7 +689,10 @@ func (t *TaskRunner) populateDetails() error {
 		}
 	}
 
-	// The built-in script play uses no repository, environment or template credentials.
+	// Built-in tasks use no repository, environment or template credentials.
+	if _, daily := t.Task.Params[rocky.InspectionMarker]; daily {
+		return nil
+	}
 	if _, script := t.Task.Params[batch.Marker]; script {
 		return nil
 	}

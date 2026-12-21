@@ -52,9 +52,20 @@ type RockyPage struct {
 }
 
 type RockyStore interface {
+	ListRockyDaily() ([]RockyDaily, error)
+	GetRockyDaily(int) (RockyDaily, error)
+	GetRockyReport(int) (string, error)
+	SaveRockyDaily(RockyDaily, *string) error
 	WalkRockyAdvisories(context.Context, func(RockyAdvisory) error) error
 	GetRockyFeed() (RockyFeed, error)
 	SaveRockyFeed(feed RockyFeed, items []RockyAdvisory) error
 	GetRockyAdvisory(id string, major int) (RockyAdvisory, error)
 	ListRockyAdvisories(f RockyFilter) (RockyPage, error)
+}
+
+// Report is stored separately so schedule polling never loads host evidence.
+type RockyDaily struct {
+	Project  int    `db:"project_id"`
+	Revision int    `db:"revision"`
+	Payload  string `db:"payload"`
 }

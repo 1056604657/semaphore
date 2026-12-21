@@ -66,3 +66,20 @@ printf 'fixture-package\t2:1.2-3.el9\tx86_64\tRocky Linux\n'
 	assert.NoDirExists(t, dir)
 	assert.Equal(t, []assets.Package{{Name: "fixture-package", Version: "2:1.2-3.el9", Arch: "x86_64", Vendor: "Rocky Linux"}}, saved["fixture"].Packages)
 }
+
+func TestDailyRPMHandoff(t *testing.T) {
+	lab := t.TempDir()
+	t.Setenv("TMPDIR", lab)
+	t.Setenv("PATH", lab+":"+os.Getenv("PATH"))
+	require.NoError(t, os.WriteFile(filepath.Join(lab, "rpm"), []byte("#!/bin/sh\nprintf 'testlib\\t1:2-3\\tx86_64\\tRocky Linux\\n'\n"), 0700))
+	var saved map[string]assets.Observation
+	job := LocalExecutor{assetCapture: &assetCapture{hosts: []bcc.Host{{Target: bcc.Target{Hostname: "fixture"}}}, save: func(data map[string]assets.Observation) error { saved = data; return nil }}}
+	job.Inventory.Inventory = "managed:\n  hosts:\n    fixture:\n      ansible_connection: local\n"
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	require.NoError(t, job.collectDaily(ctx, ""))
+	require.NotNil(t, saved["fixture"].Facts)
+	assert.NotEmpty(t, saved["fixture"].Facts.Arch)
+	assert.NotEmpty(t, saved["fixture"].Facts.Kernel)
+	assert.Equal(t, []assets.Package{{Name: "testlib", Arch: "x86_64", Version: "1:2-3", Vendor: "Rocky Linux"}}, saved["fixture"].Packages)
+}

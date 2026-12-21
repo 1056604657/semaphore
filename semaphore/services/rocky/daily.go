@@ -1,0 +1,404 @@
+package rocky
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"path"
+	"slices"
+	"time"
+
+	"github.com/semaphoreui/semaphore/db"
+	"github.com/semaphoreui/semaphore/pkg/task_logger"
+	"github.com/semaphoreui/semaphore/services/assets"
+	"github.com/semaphoreui/semaphore/services/bcc"
+	log "github.com/sirupsen/logrus"
+)
+
+const (
+	FeedStep = iota
+	AssetsStep
+	InspectionStep
+	ReportStep
+	stepCount
+	InspectionMarker = "rocky_daily_inspection"
+)
+
+type Timer struct {
+	Enabled bool   `json:"enabled"`
+	Time    string `json:"time"`
+}
+
+type Settings struct {
+	Timers    []Timer `json:"timers"`
+	Templates []int   `json:"templates"`
+}
+
+type Step struct {
+	Day     string `json:"day,omitempty"`
+	Status  string `json:"status,omitempty"`
+	Started int64  `json:"started,omitempty"`
+	Tasks   []int  `json:"tasks,omitempty"`
+	Partial bool   `json:"partial,omitempty"`
+}
+
+type Daily struct {
+	Settings
+	Owner    int             `json:"owner"`
+	Saved    int64           `json:"saved"`
+	Steps    [stepCount]Step `json:"steps"`
+	Bindings map[int]string  `json:"bindings,omitempty"`
+}
+
+func ParseDaily(row db.RockyDaily) (d Daily, err error) {
+	if row.Revision == 0 {
+		d.Templates = []int{}
+		for i := 1; i <= stepCount; i++ {
+			d.Timers = append(d.Timers, Timer{Time: fmt.Sprintf("%02d:00", i)})
+		}
+		return
+	}
+	err = json.Unmarshal([]byte(row.Payload), &d)
+	if err == nil && len(d.Timers) != stepCount {
+		err = db.ErrInvalidOperation
+	}
+	return
+}
+
+func (d Daily) save(store db.RockyStore, row db.RockyDaily, report *string) error {
+	payload, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	row.Payload = string(payload)
+	return store.SaveRockyDaily(row, report)
+}
+
+func manager(store db.Store, project, user int) (db.User, bool) {
+	u, err := store.GetUser(user)
+	if err != nil {
+		return u, false
+	}
+	if u.Admin {
+		return u, true
+	}
+	m, err := store.GetProjectMember(project, user)
+	if err != nil {
+		return u, false
+	}
+	var perms db.ProjectUserPermission
+	for _, r := range m.Roles {
+		perms |= r.Permissions
+	}
+	for _, r := range m.MappedRoles {
+		perms |= r.RolePermissions
+	}
+	const required = db.CanManageProjectResources | db.CanReadProject
+	return u, perms&required == required
+}
+
+// Bind the scheduled scope to the exact account configuration and SSH key.
+// A template change must never redirect an existing grant to another fleet.
+func binding(store db.Store, project, user, id int) (db.Inventory, string, error) {
+	tpl, err := store.GetTemplate(project, id)
+	if err != nil || tpl.InventoryID == nil || tpl.RunnerTag != nil || tpl.Type != db.TemplateTask || path.Base(tpl.Playbook) != "inspection.yml" || bcc.CheckTemplate(tpl) != nil || !bcc.Authorized(store, db.Task{UserID: &user, TemplateID: id, ProjectID: project}) {
+		return db.Inventory{}, "", db.ErrInvalidOperation
+	}
+	inv, err := store.GetInventory(project, *tpl.InventoryID)
+	cfg, parseErr := bcc.Parse(inv.Inventory)
+	if err != nil || inv.Type != db.InventoryBCC || inv.SSHKeyID == nil || inv.RunnerTag != nil || parseErr != nil || cfg.Demo {
+		return inv, "", db.ErrInvalidOperation
+	}
+	key, err := store.GetAccessKey(project, *inv.SSHKeyID)
+	if err != nil || key.Type != db.AccessKeySSH {
+		return inv, "", db.ErrInvalidOperation
+	}
+	return inv, fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%s", inv.ID, *inv.SSHKeyID, inv.Inventory)))), nil
+}
+
+func Configure(store db.Store, row db.RockyDaily, user int, s Settings, now time.Time) error {
+	d, err := ParseDaily(row)
+	if err != nil {
+		return err
+	}
+	if len(s.Timers) != stepCount {
+		return db.ErrInvalidOperation
+	}
+	last := ""
+	for _, t := range s.Timers {
+		value, e := time.Parse("15:04", t.Time)
+		if e != nil || value.Format("15:04") != t.Time || t.Enabled && t.Time <= last {
+			return db.ErrInvalidOperation
+		}
+		if t.Enabled {
+			last = t.Time
+		}
+	}
+	if _, ok := manager(store, row.Project, user); !ok {
+		return db.ErrInvalidOperation
+	}
+	d.Bindings = map[int]string{}
+	if s.Timers[InspectionStep].Enabled {
+		if len(s.Templates) == 0 {
+			return db.ErrInvalidOperation
+		}
+		seen := map[int]bool{}
+		for _, id := range s.Templates {
+			inv, hash, e := binding(store, row.Project, user, id)
+			if e != nil || seen[inv.ID] {
+				return db.ErrInvalidOperation
+			}
+			seen[inv.ID] = true
+			d.Bindings[id] = hash
+		}
+	}
+	for _, step := range d.Steps {
+		if step.Status == "running" || step.Status == "queued" {
+			return db.ErrInvalidOperation
+		}
+	}
+	d.Settings = s
+	d.Saved = now.UnixMilli()
+	d.Owner = user
+	return d.save(store, row, nil)
+}
+
+func AuthorizedInspection(store db.Store, task db.Task, loaded *db.Inventory) bool {
+	if task.UserID == nil {
+		return false
+	}
+	row, err := store.GetRockyDaily(task.ProjectID)
+	if err != nil {
+		return false
+	}
+	d, err := ParseDaily(row)
+	if err != nil || !d.Timers[InspectionStep].Enabled || d.Owner != *task.UserID || task.Params[InspectionMarker] != d.Bindings[task.TemplateID] {
+		return false
+	}
+	if _, ok := manager(store, row.Project, d.Owner); !ok {
+		return false
+	}
+	inv, hash, err := binding(store, row.Project, d.Owner, task.TemplateID)
+	if loaded != nil && (inv.ID != loaded.ID || inv.Inventory != loaded.Inventory || loaded.SSHKeyID == nil || inv.SSHKeyID == nil || *loaded.SSHKeyID != *inv.SSHKeyID) {
+		return false
+	}
+	return err == nil && hash == d.Bindings[task.TemplateID]
+}
+
+type Enqueue func(context.Context, db.Task, db.User) (db.Task, error)
+
+type Scheduler struct {
+	Store   db.Store
+	Decrypt bcc.Decryptor
+	Queue   Enqueue
+}
+
+func (s Scheduler) Run(ctx context.Context) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		rows, err := s.Store.ListRockyDaily()
+		if err != nil {
+			log.Warn("Cannot read Rocky daily plans")
+		}
+		for _, row := range rows {
+			if ctx.Err() != nil {
+				return
+			}
+			if err = s.tick(ctx, row, time.Now()); err != nil {
+				log.WithField("project", row.Project).Warn("Rocky daily plan changed or unavailable")
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// Claim each stage by project and local date. Do not replay a possibly
+// dispatched SSH task after a crash, or catch it up during business hours.
+func (s Scheduler) tick(ctx context.Context, row db.RockyDaily, now time.Time) error {
+	d, err := ParseDaily(row)
+	if err != nil {
+		return err
+	}
+	local := now.In(time.FixedZone("UTC+8", 8*3600))
+	date := local.Format("2006-01-02")
+	for i, t := range d.Timers {
+		step := &d.Steps[i]
+		if step.Status == "running" || step.Status == "queued" {
+			if now.Sub(time.UnixMilli(step.Started)) > 3*time.Hour {
+				step.Status = "timeout"
+			} else if step.Status == "queued" {
+				step.Status = s.check(row.Project, i, *step)
+			}
+			if step.Status == "running" || step.Status == "queued" {
+				return nil
+			}
+			return d.save(s.Store, row, nil)
+		}
+		if !t.Enabled || step.Day == date || local.Format("15:04") < t.Time {
+			continue
+		}
+		due, _ := time.ParseInLocation("2006-01-02 15:04", date+" "+t.Time, local.Location())
+		if due.UnixMilli() < d.Saved {
+			continue
+		}
+		*step = Step{Day: date, Status: "running", Started: now.UnixMilli()}
+		if i == InspectionStep && local.Sub(due) >= time.Hour {
+			step.Status = "missed"
+			return d.save(s.Store, row, nil)
+		}
+		if err = d.save(s.Store, row, nil); err != nil {
+			return err
+		}
+		row.Revision++
+		owner, ok := manager(s.Store, row.Project, d.Owner)
+		var report *string
+		if !ok {
+			step.Status = "permission"
+		} else {
+			work, cancel := context.WithTimeout(ctx, 20*time.Minute)
+			defer cancel()
+			step.Status, report = s.execute(work, row.Project, i, d, step, owner)
+		}
+		return d.save(s.Store, row, report)
+	}
+	return nil
+}
+
+func (s Scheduler) check(project, i int, step Step) string {
+	if i == FeedStep {
+		f, err := s.Store.GetRockyFeed()
+		if err != nil || f.Running {
+			return "queued"
+		}
+		if f.Failed || f.Completed == 0 {
+			return "failed"
+		}
+		return "success"
+	}
+	for _, id := range step.Tasks {
+		t, err := s.Store.GetTask(project, id)
+		if err != nil {
+			step.Partial = true
+			continue
+		}
+		if !t.Status.IsFinished() {
+			return "queued"
+		}
+		if t.Status != task_logger.TaskSuccessStatus {
+			step.Partial = true
+		}
+	}
+	if step.Partial {
+		return "partial"
+	}
+	return "success"
+}
+
+func (s Scheduler) execute(ctx context.Context, project, i int, d Daily, step *Step, user db.User) (string, *string) {
+	switch i {
+	case FeedStep:
+		f, err := s.Store.GetRockyFeed()
+		if err != nil {
+			return "failed", nil
+		}
+		if !f.Running && !f.Failed && f.Completed >= step.Started-int64(time.Hour/time.Millisecond) {
+			return "success", nil
+		}
+		if RequestSync(s.Store) != nil {
+			return "failed", nil
+		}
+		return "queued", nil
+	case AssetsStep:
+		var q db.RetrieveQueryParams
+		q.Ownership.WithoutOwnerOnly = true
+		invs, err := s.Store.GetInventories(project, q, []db.InventoryType{db.InventoryBCC})
+		if err != nil {
+			return "failed", nil
+		}
+		count := 0
+		for _, inv := range invs {
+			cfg, e := bcc.Parse(inv.Inventory)
+			if e != nil {
+				step.Partial = true
+				continue
+			}
+			if cfg.Demo {
+				continue
+			}
+			snap, e := assets.Sync(ctx, s.Store, inv, s.Decrypt, user.ID)
+			if e != nil || len(snap.Failed) > 0 {
+				step.Partial = true
+			}
+			if e == nil {
+				count++
+			}
+		}
+		if count == 0 {
+			return "failed", nil
+		}
+		if step.Partial {
+			return "partial", nil
+		}
+		return "success", nil
+	case InspectionStep:
+		for _, id := range d.Templates {
+			inv, hash, err := binding(s.Store, project, user.ID, id)
+			if err != nil || hash != d.Bindings[id] {
+				step.Partial = true
+				continue
+			}
+			snapshot, err := assets.Read(s.Store, inv)
+			if err != nil {
+				step.Partial = true
+				continue
+			}
+			task, partial := inspectionTask(project, id, hash, snapshot, time.Now())
+			if partial {
+				step.Partial = true
+			}
+			if task == nil {
+				continue
+			}
+			queued, e := s.Queue(ctx, *task, user)
+			if e != nil {
+				step.Partial = true
+				continue
+			}
+			step.Tasks = append(step.Tasks, queued.ID)
+		}
+		if len(step.Tasks) == 0 {
+			return "failed", nil
+		}
+		return "queued", nil
+	case ReportStep:
+		return s.publish(ctx, project)
+	}
+	return "failed", nil
+}
+
+func inspectionTask(project, id int, hash string, snap assets.Snapshot, now time.Time) (*db.Task, bool) {
+	if snap.Synced == nil || snap.Synced.After(now) || now.Sub(*snap.Synced) > 24*time.Hour || snap.Demo {
+		return nil, true
+	}
+	partial := len(snap.Failed) > 0
+	var names []string
+	var targets []bcc.Target
+	for _, h := range snap.Rows {
+		if h.State != "current" || h.Status != "Running" || h.Blocked != "" || slices.Contains(snap.Failed, h.Account+" / "+h.Region) {
+			partial = true
+			continue
+		}
+		names = append(names, h.Hostname)
+		targets = append(targets, h.Target)
+	}
+	if len(targets) == 0 || len(targets) > 1000 {
+		return nil, true
+	}
+	return &db.Task{ProjectID: project, TemplateID: id, Message: "Scheduled read-only RPM inventory", Params: db.MapStringAnyField{InspectionMarker: hash, "limit": names, "bcc_targets": targets}}, partial
+}

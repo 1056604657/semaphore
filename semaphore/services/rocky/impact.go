@@ -22,6 +22,11 @@ type ImpactGroup struct {
 	Patches   []Patch  `json:"patches"`
 }
 type ImpactReport struct {
+	Compared *time.Time `json:"compared,omitempty"`
+	Added    []string   `json:"added,omitempty"`
+	Resolved []string   `json:"resolved,omitempty"`
+	Unknown  []string   `json:"unknown,omitempty"`
+	FeedTime int64      `json:"feed_time,omitempty"`
 	Report
 	Groups  []ImpactGroup `json:"groups"`
 	Skipped int           `json:"skipped"`
@@ -35,6 +40,9 @@ type installed struct {
 // Impact joins the project's stored snapshots to the vendor catalog locally.
 // Read each package list once, then visit only relevant hosts per advisory.
 func Impact(ctx context.Context, store db.Store, project int) (ImpactReport, error) {
+	return impact(ctx, store, project, nil)
+}
+func impact(ctx context.Context, store db.Store, project int, previous *ImpactReport) (ImpactReport, error) {
 	result := ImpactReport{Groups: []ImpactGroup{}}
 	index := map[int]map[string][]installed{}
 	report, err := walkHosts(ctx, store, project, func(inv db.Inventory, key string, h *assets.Asset, now time.Time, i int) Host {
@@ -57,6 +65,7 @@ func Impact(ctx context.Context, store db.Store, project int) (ImpactReport, err
 	}
 	result.Report = report
 	if len(index) == 0 {
+		result.changes(previous, index)
 		return result, nil
 	}
 	err = store.WalkRockyAdvisories(ctx, func(a db.RockyAdvisory) error {
@@ -109,5 +118,8 @@ func Impact(ctx context.Context, store db.Store, project int) (ImpactReport, err
 		}
 		return ctx.Err()
 	})
+	if err == nil {
+		result.changes(previous, index)
+	}
 	return result, err
 }

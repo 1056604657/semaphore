@@ -1,10 +1,12 @@
 package projects
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gorilla/mux"
 	"github.com/semaphoreui/semaphore/api/helpers"
@@ -150,4 +152,68 @@ func rockyCheck(w http.ResponseWriter, r *http.Request, all bool) {
 		Description: fmt.Sprintf("Reviewed stored RPM inventory for %s (Rocky %d), %d hosts", a.ID, a.Major, len(report.Rows)),
 	})
 	helpers.WriteJSON(w, http.StatusOK, report)
+}
+
+func RockyDaily(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	project := helpers.GetFromContext(r, "project").(db.Project)
+	user := helpers.UserFromContext(r)
+	perms := helpers.GetFromContext(r, "permissions").(db.ProjectUserPermission)
+	const required = db.CanReadProject | db.CanManageProjectResources
+	if !user.Admin && perms&required != required {
+		helpers.RecordDenied(r, "manage_project_resources", project.ID)
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	store := helpers.Store(r)
+	if r.URL.Query().Get("report") == "1" && r.Method == http.MethodGet {
+		report, err := rocky.Saved(store, project.ID)
+		if err != nil {
+			helpers.WriteError(w, err)
+			return
+		}
+		helpers.WriteJSON(w, http.StatusOK, map[string]any{"report": report})
+		return
+	}
+	row, err := store.GetRockyDaily(project.ID)
+	if err != nil {
+		helpers.WriteError(w, err)
+		return
+	}
+	if r.Method == http.MethodPut {
+		var body struct {
+			Revision int `json:"revision"`
+			rocky.Settings
+		}
+		if !helpers.Bind(w, r, &body) {
+			return
+		}
+		if body.Revision != row.Revision {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		err = rocky.Configure(store, row, user.ID, body.Settings, time.Now())
+		if errors.Is(err, db.ErrInvalidOperation) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if err != nil {
+			helpers.WriteError(w, err)
+			return
+		}
+		helpers.EventLog(r, helpers.EventLogUpdate, helpers.EventLogItem{UserID: user.ID, ProjectID: project.ID, ObjectType: db.EventProject, ObjectID: project.ID,
+			Description: fmt.Sprintf("Updated daily Rocky schedule (UTC+8): %v, inspection templates %v", body.Timers, body.Templates)})
+		row, err = store.GetRockyDaily(project.ID)
+		if err != nil {
+			helpers.WriteError(w, err)
+			return
+		}
+	}
+	d, err := rocky.ParseDaily(row)
+	if err != nil {
+		helpers.WriteError(w, err)
+		return
+	}
+	d.Bindings = nil
+	helpers.WriteJSON(w, http.StatusOK, map[string]any{"plan": d, "revision": row.Revision})
 }

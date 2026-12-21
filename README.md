@@ -26,4 +26,6 @@
 
 打开 **安全公告**，点击 **同步公告**。按[软件包采集说明](ansible/README.md#为-rocky-公告准备软件包清单)更新云资产并手动采集 RPM，完成后点 **核对全部服务器**。点 CVE 查看主机名、IP 和修复版本。先检查未核对的主机和缺失来源，平台不会自动打补丁。
 
+需要每天自动生成报告时，打开 **安全公告 → 每日计划**，勾选所需步骤，给每份要巡检的 BCC 清单选一个巡检模板，确认时间和范围后保存。第二天打开 **待修复 CVE** 即可查看最近日报。[查看计划说明](semaphore/deployment/company/README.md#每日计划)
+
 [Ansible 使用说明](ansible/README.md) · [开发进度](semaphore/AGENTS/plans/v2.20.26/DEVELOPMENT.md)

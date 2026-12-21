@@ -17,6 +17,7 @@ import (
 	"github.com/semaphoreui/semaphore/pro_interfaces"
 	"github.com/semaphoreui/semaphore/services/audit"
 	"github.com/semaphoreui/semaphore/services/batch"
+	"github.com/semaphoreui/semaphore/services/rocky"
 	"github.com/semaphoreui/semaphore/services/server"
 
 	"github.com/semaphoreui/semaphore/db"
@@ -1254,6 +1255,9 @@ func (p *TaskPool) AddTaskFrom(
 	projectID int,
 	needAlias bool,
 ) (db.Task, error) {
+	if _, reserved := taskObj.Params[rocky.InspectionMarker]; reserved {
+		return db.Task{}, db.ErrInvalidOperation
+	}
 	if _, reserved := taskObj.Params[batch.Marker]; reserved {
 		return db.Task{}, errors.New("use the batch script endpoint")
 	}

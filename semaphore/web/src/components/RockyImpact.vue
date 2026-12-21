@@ -5,26 +5,46 @@
         <h3>{{ t('scope') }}</h3>
         <p>{{ t('help') }}</p>
       </div>
+      <RockyDaily v-bind="$attrs" :url="url" :project-id="projectId" />
       <v-btn depressed color="primary" data-testid="rocky-impact"
         :disabled="!feed.updated || feed.running" :loading="busy" @click="check">
         <v-icon small left>mdi-shield-search</v-icon>{{ t('check') }}
       </v-btn>
     </div>
-    <v-progress-linear v-if="busy" indeterminate />
+    <v-progress-linear v-if="busy || reading" indeterminate />
     <v-alert text type="error" v-if="failed">{{ t(failed) }}</v-alert>
-    <div v-if="!result" class="start">
+    <div v-if="!result && !reading" class="start">
       <v-icon size="42" color="primary">mdi-server-security</v-icon>
       <h3>{{ t(feed.running ? 'running' : feed.updated ? 'ready' : 'first') }}</h3>
       <p>{{ t('collect') }}</p>
     </div>
-    <template v-else>
+    <template v-else-if="result">
+      <div v-if="daily" class="history">
+        <div class="caption">
+          <b>{{ $t('daily.report') }}</b> · {{ date(result.at) }}
+          <span v-if="result.compared"> · {{ $t('daily.since') }} {{ date(result.compared) }}</span>
+        </div>
+        <v-alert text type="warning" v-if="stale">{{ $t('daily.stale') }}</v-alert>
+        <div v-if="result.compared" class="diff">
+          <details v-for="k in ['added', 'resolved', 'unknown']" :key="k">
+            <summary>{{ $t('daily.' + k) }} · {{ (result[k] || []).length }}</summary>
+            <div class="changes">
+              <div v-for="c in result[k]" :key="c">
+                <button v-if="k === 'added'" @click="open(byId.get(c))">{{ c }}</button>
+                <span v-else>{{ c }}</span>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
       <div class="summary">
         <div v-for="stat in stats" :key="stat.key">
           {{ t(stat.key) }}<strong>{{ stat.value }}</strong>
         </div>
       </div>
       <div class="meta">
-        {{ date(result.at) }} · {{ t('coverage', {hosts: result.rows.length,
+        <span v-if="!daily">{{ date(result.at) }} · </span>
+        {{ t('coverage', {hosts: result.rows.length,
           sources: result.sources}) }}
         <p>{{ t('impactHint') }}</p>
         <v-alert text type="warning" v-if="!checked">{{ t(result.rows.length
@@ -117,12 +137,19 @@
 <script>
 import axios from 'axios';
 import { hostsForCVE, summarizeImpact } from '@/lib/rockyImpact';
+import RockyDaily from './RockyDaily.vue';
 
 export default {
-  props: { url: String, feed: Object, date: Function },
+  components: { RockyDaily },
+  inheritAttrs: false,
+  props: {
+    projectId: Number, now: Number, url: String, feed: Object, date: Function,
+  },
   data() {
     return {
       result: null,
+      daily: false,
+      reading: false,
       busy: false,
       failed: '',
       query: '',
@@ -133,7 +160,27 @@ export default {
       hostPage: 1,
     };
   },
+  async created() {
+    this.reading = true;
+    try {
+      const { data } = await axios.get(`${this.url}/daily`, { params: { report: 1 } });
+      if (data.report && this.reading) {
+        this.daily = true;
+        this.result = summarizeImpact(data.report);
+      }
+    } catch {
+      if (this.reading) this.failed = 'error';
+    } finally {
+      this.reading = false;
+    }
+  },
   computed: {
+    byId() { return new Map(this.result.items.map((item) => [item.id, item])); },
+    stale() {
+      return this.now - Date.parse(this.result.at) > 86400000
+        || this.now - this.result.feed_time > 86400000
+        || this.result.feed_time !== this.feed.updated;
+    },
     checked() { return this.result.rows.filter((h) => !h.reason).length; },
     exceptions() { return this.result.rows.filter((h) => h.state !== 'checked'); },
     stats() {
@@ -162,6 +209,8 @@ export default {
     t(key, args) { return this.$t(`rocky.${key}`, args); },
     async check() {
       this.failed = '';
+      this.reading = false;
+      this.daily = false;
       this.busy = true;
       this.result = null;
       try {
@@ -200,6 +249,11 @@ export default {
 .impact {
   .intro, .filter, .summary { display:flex; align-items:center; justify-content:space-between;
     gap:16px; padding:18px 22px; }
+  .intro > div:first-child { flex:1; }
+  .history { padding:0 22px 16px; }
+  .diff { display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; }
+  .changes { max-height:160px; overflow:auto; font:13px/1.8 monospace; }
+  .changes button { color:var(--ops-accent); }
   .summary { background:var(--ops-canvas); margin:0 22px; border-radius:10px; }
   .summary div { flex:1; color:var(--ops-muted); font-size:13px; padding-left:12px; }
   strong { display:block; color:var(--ops-ink); font-size:24px; }

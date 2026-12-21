@@ -3,6 +3,7 @@ package sql
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/semaphoreui/semaphore/db"
@@ -150,4 +151,49 @@ func (d *SqlDb) WalkRockyAdvisories(ctx context.Context, visit func(db.RockyAdvi
 		}
 	}
 	return rows.Err()
+}
+
+func (d *SqlDb) ListRockyDaily() (rows []db.RockyDaily, err error) {
+	_, err = d.selectAll(&rows, "select project_id,revision,payload from project__rocky_daily")
+	return
+}
+func (d *SqlDb) GetRockyDaily(project int) (r db.RockyDaily, err error) {
+	err = d.selectOne(&r, "select project_id,revision,payload from project__rocky_daily where project_id=?", project)
+	if errors.Is(err, db.ErrNotFound) {
+		return db.RockyDaily{Project: project}, nil
+	}
+	return
+}
+func (d *SqlDb) GetRockyReport(project int) (payload string, err error) {
+	err = d.selectOne(&payload, "select report from project__rocky_daily where project_id=?", project)
+	if errors.Is(err, db.ErrNotFound) {
+		return "", nil
+	}
+	return
+}
+
+// Claim an occurrence before external work. Publish status and its report together.
+func (d *SqlDb) SaveRockyDaily(r db.RockyDaily, report *string) error {
+	if r.Revision == 0 {
+		_, err := d.exec("insert into project__rocky_daily(project_id,revision,payload,report) values(?,1,?,?)", r.Project, r.Payload, "")
+		return err
+	}
+	query := "update project__rocky_daily set revision=revision+1,payload=?"
+	args := []any{r.Payload}
+	if report != nil {
+		query += ",report=?"
+		args = append(args, *report)
+	}
+	res, err := d.exec(query+" where project_id=? and revision=?", append(args, r.Project, r.Revision)...)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return db.ErrInvalidOperation
+	}
+	return nil
 }
