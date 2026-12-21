@@ -104,6 +104,33 @@ func TestProjectReview(t *testing.T) {
 	require.Len(t, report.Rows, 1)
 	assert.Equal(t, "below", report.Rows[0].State)
 	assert.Equal(t, []string{"Cloud / B / bj"}, report.Missing)
+	a.ID, a.Severity, a.CVEs = "RLSA-2025:0001", "important", []string{"CVE-2025-1234", "CVE-2025-1235"}
+	fixed := a
+	fixed.ID = "RLSA-2025:0002"
+	fixed.Fixes = []db.RockyFix{{Name: "example", Version: "0:1-1", Arch: "x86_64"}}
+	wrongOS := a
+	wrongOS.Major = 8
+	incomplete := a
+	incomplete.ID, incomplete.Incomplete = "RLSA-2025:0003", true
+	feed, err := d.GetRockyFeed()
+	require.NoError(t, err)
+	require.NoError(t, d.SaveRockyFeed(feed, []db.RockyAdvisory{a, fixed, wrongOS, incomplete}))
+	result, err := Impact(t.Context(), d, p.ID)
+	require.NoError(t, err)
+	require.Len(t, result.Groups, 1)
+	assert.Equal(t, a.CVEs, result.Groups[0].CVEs)
+	assert.Equal(t, 1, result.Skipped)
+	assert.Equal(t, report.Missing, result.Missing)
+	require.Len(t, result.Groups[0].Patches, 1)
+	patch := result.Groups[0].Patches[0]
+	assert.Equal(t, "0:1-1", patch.Installed)
+	assert.Equal(t, "0:2-1", patch.Fixed)
+	assert.Equal(t, []int{0}, patch.Hosts)
+	assert.Equal(t, "web", result.Rows[0].Hostname)
+	result, err = Impact(t.Context(), d, other.ID)
+	require.NoError(t, err)
+	assert.Empty(t, result.Rows)
+	assert.Empty(t, result.Groups)
 	for _, syncAt := range []time.Time{now, now.Add(time.Hour), now.Add(-25 * time.Hour)} {
 		snap.Synced = &syncAt
 		snap.Failed = nil
@@ -122,6 +149,10 @@ func TestProjectReview(t *testing.T) {
 		assert.Equal(t, "review", report.Rows[0].State)
 		assert.Equal(t, "staleCloud", report.Rows[0].Reason)
 		assert.Empty(t, report.Rows[0].Evidence)
+		result, err = Impact(t.Context(), d, p.ID)
+		require.NoError(t, err)
+		assert.Empty(t, result.Groups)
+		assert.Equal(t, "staleCloud", result.Rows[0].Reason)
 	}
 	report, err = Review(t.Context(), d, other.ID, a)
 	require.NoError(t, err)

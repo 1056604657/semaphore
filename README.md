@@ -22,4 +22,8 @@
 2. 在 **任务模板（Task Templates）** 新建 Ansible 模板，选刚才的仓库和 BCC 清单，确认已启用 **目标范围（Limit）**。连通性填 `playbooks/connectivity.yml`，系统巡检另建一个模板填 `playbooks/inspection.yml`。
 3. 先运行连通性，点 **选择服务器（Choose servers）**，核对主机名和 IP，只选一台测试机。成功后再跑巡检。以后新增 Playbook，先提交 YAML 到 GitLab，再按相同步骤添加模板。
 
+### 5. 查看待修复 CVE
+
+打开 **安全公告**，点击 **同步公告**。按[软件包采集说明](ansible/README.md#为-rocky-公告准备软件包清单)更新云资产并手动采集 RPM，完成后点 **核对全部服务器**。点 CVE 查看主机名、IP 和修复版本。先检查未核对的主机和缺失来源，平台不会自动打补丁。
+
 [Ansible 使用说明](ansible/README.md) · [开发进度](semaphore/AGENTS/plans/v2.20.26/DEVELOPMENT.md)

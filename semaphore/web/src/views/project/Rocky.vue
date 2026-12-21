@@ -16,21 +16,37 @@
         <v-btn outlined color="primary" v-if="manager" @click="prepare">
           <v-icon left small>mdi-package-variant</v-icon>{{ t('capture') }}
         </v-btn>
-        <v-btn depressed color="primary" v-if="manager" :loading="syncing" :disabled="busy"
+        <v-btn depressed color="primary" v-if="manager" :loading="syncing || feed.running"
+          :disabled="busy || feed.running"
           data-testid="rocky-sync" @click="load(1, true)">
-          <v-icon left small>mdi-sync</v-icon>{{ t('sync') }}
+          <v-icon left small>mdi-sync</v-icon>{{ t(feed.failed ? 'resume' : 'sync') }}
         </v-btn>
         </div>
       </header>
       <div class="source">
         <v-icon small>mdi-cloud-check-outline</v-icon>
         {{ feed.updated ? t('last') + ' · ' + date(feed.updated) : t('never') }}
+        <span v-if="feed.total">{{ t('upstream', {n: feed.total}) }}</span>
         <span v-if="feed.pages">{{ t('backfill', {done: feed.next, total: feed.pages}) }}</span>
+        <b v-if="feed.running">{{ t('running') }}</b>
       </div>
-      <v-alert v-if="error || feed.failed || stale" text type="warning">
-        {{ t(error || (feed.failed ? 'failed' : 'staleFeed')) }}
+      <v-progress-linear class="mb-3" v-if="feed.running" :indeterminate="!feed.pages"
+        :value="feed.pages ? 100 * feed.next / feed.pages : 0" />
+      <v-alert v-if="error || feed.failed || stale || incomplete" text type="warning">
+        {{ t(error || warning) }}
+        <span v-if="feed.failed && feed.error">{{ t('problem.' + feed.error) }}
+          {{ feed.http_status || '' }}</span>
+        <span v-if="feed.failed && feed.running">{{ t('retry') }}</span>
       </v-alert>
-      <section>
+      <div class="tabs mb-3" v-if="manager">
+        <button :class="{active: impact}" @click="impact = true">{{ t('impact') }}</button>
+        <button :class="{active: !impact}" data-testid="rocky-catalog"
+          @click="impact = false">{{ t('catalog') }}</button>
+      </div>
+      <RockyImpact @refresh="load(1)" v-if="manager" v-show="impact" :url="url"
+        :feed="feed" :date="date"
+        :key="[projectId, feed.updated, feed.completed, feed.running].join('-')" />
+      <section v-show="!impact || !manager">
         <div class="tools">
           <v-text-field outlined dense clearable hide-details prepend-inner-icon="mdi-magnify"
             :placeholder="t('search')" v-model="query" maxlength="120" @input="search" />
@@ -224,6 +240,7 @@
 
 <script>
 import OpsPageHeader from '@/components/OpsPageHeader.vue';
+import RockyImpact from '@/components/RockyImpact.vue';
 import axios from 'axios';
 import NewTaskDialog from '@/components/NewTaskDialog.vue';
 import PermissionsCheck from '@/components/PermissionsCheck';
@@ -231,10 +248,12 @@ import { USER_PERMISSIONS } from '@/lib/constants';
 
 export default {
   mixins: [PermissionsCheck],
-  components: { OpsPageHeader, NewTaskDialog },
+  components: { RockyImpact, OpsPageHeader, NewTaskDialog },
   props: { projectId: Number },
   data() {
     return {
+      impact: true,
+      poller: null,
       now: Date.now(),
       templates: [],
       template: null,
@@ -271,6 +290,14 @@ export default {
     manager() { return this.can(USER_PERMISSIONS.manageProjectResources); },
     url() { return `/api/project/${this.projectId}/rocky`; },
     path() { return `${this.url}/${this.item.id}/${this.item.major}`; },
+    incomplete() {
+      return !this.feed.running && this.feed.updated
+        && (!this.feed.total || this.feed.next < this.feed.pages);
+    },
+    warning() {
+      if (this.feed.failed) return 'failed';
+      return this.incomplete ? 'incomplete' : 'staleFeed';
+    },
     stale() {
       return this.feed.updated && (this.now - this.feed.updated > 86400000
       || this.feed.updated > this.now + 60000);
@@ -287,6 +314,7 @@ export default {
         this.prepareDialog = false;
         this.template = null;
         this.templates = [];
+        this.impact = true;
         this.feed = {};
         this.query = '';
         this.major = null;
@@ -298,7 +326,12 @@ export default {
     },
   },
   mounted() { this.clock = setInterval(() => { this.now = Date.now(); }, 60000); },
-  beforeDestroy() { clearInterval(this.clock); clearTimeout(this.timer); },
+  beforeDestroy() {
+    this.request += 1;
+    clearInterval(this.clock);
+    clearTimeout(this.timer);
+    clearTimeout(this.poller);
+  },
   methods: {
     t(key, args) { return this.$t(`rocky.${key}`, args); },
     date(value, short) {
@@ -347,7 +380,28 @@ export default {
       clearTimeout(this.timer);
       this.timer = setTimeout(() => this.load(1), 320);
     },
+    poll(id) {
+      clearTimeout(this.poller);
+      if (!this.feed.running) return;
+      this.poller = setTimeout(async () => {
+        try {
+          const { data } = await axios.get(this.url, { params: { status: 1 } });
+          if (id !== this.request) return;
+          this.feed = data;
+          this.error = '';
+          if (!data.running) {
+            this.load(1);
+            return;
+          }
+        } catch {
+          if (id !== this.request) return;
+          this.error = 'error';
+        }
+        this.poll(id);
+      }, 3000);
+    },
     async load(page, sync = false) {
+      clearTimeout(this.poller);
       clearTimeout(this.timer);
       this.request += 1;
       const id = this.request;
@@ -373,6 +427,7 @@ export default {
         if (id === this.request) {
           this.busy = false;
           this.syncing = false;
+          this.poll(id);
         }
       }
     },

@@ -33,10 +33,19 @@ func RockyCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		if err := rocky.Sync(r.Context(), store, true); err != nil {
-			w.WriteHeader(http.StatusBadGateway)
+		if err := rocky.RequestSync(store); err != nil {
+			helpers.WriteError(w, err)
 			return
 		}
+	}
+	if q.Get("status") == "1" {
+		feed, err := store.GetRockyFeed()
+		if err != nil {
+			helpers.WriteError(w, err)
+			return
+		}
+		helpers.WriteJSON(w, http.StatusOK, feed)
+		return
 	}
 	page, err := store.ListRockyAdvisories(f)
 	if err != nil {
@@ -66,7 +75,11 @@ func RockyDetail(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func RockyReview(w http.ResponseWriter, r *http.Request) {
+func RockyReview(w http.ResponseWriter, r *http.Request) { rockyCheck(w, r, false) }
+func RockyImpact(w http.ResponseWriter, r *http.Request) { rockyCheck(w, r, true) }
+
+func rockyCheck(w http.ResponseWriter, r *http.Request, all bool) {
+	w.Header().Set("Cache-Control", "no-store")
 	project := helpers.GetFromContext(r, "project").(db.Project)
 	perms := helpers.GetFromContext(r, "permissions").(db.ProjectUserPermission)
 	if !helpers.UserFromContext(r).Admin && perms&db.CanReadProject == 0 {
@@ -75,14 +88,48 @@ func RockyReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Confirm bool   `json:"confirm"`
-		Digest  string `json:"digest"`
+		Confirm   bool   `json:"confirm"`
+		Digest    string `json:"digest"`
+		Updated   *int64 `json:"updated"`
+		Completed *int64 `json:"completed"`
 	}
 	if !helpers.Bind(w, r, &body) {
 		return
 	}
 	if !body.Confirm {
 		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if all {
+		store := helpers.Store(r)
+		feed, err := store.GetRockyFeed()
+		if err != nil {
+			helpers.WriteError(w, err)
+			return
+		}
+		if feed.Running || feed.Updated == 0 || (body.Updated != nil && *body.Updated != feed.Updated) || (body.Completed != nil && *body.Completed != feed.Completed) {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		report, err := rocky.Impact(r.Context(), store, project.ID)
+		if err != nil {
+			helpers.WriteError(w, err)
+			return
+		}
+		current, err := store.GetRockyFeed()
+		if err == nil && current.Revision != feed.Revision {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		if err != nil {
+			helpers.WriteError(w, err)
+			return
+		}
+		helpers.EventLog(r, helpers.EventLogUpdate, helpers.EventLogItem{
+			UserID: helpers.UserFromContext(r).ID, ProjectID: project.ID, ObjectType: db.EventProject, ObjectID: project.ID,
+			Description: fmt.Sprintf("Compared Rocky security advisories with stored RPM inventories (%d hosts, %d matched advisories)", len(report.Rows), len(report.Groups)),
+		})
+		helpers.WriteJSON(w, http.StatusOK, report)
 		return
 	}
 	a, ok := getRocky(w, r)

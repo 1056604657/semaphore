@@ -4,10 +4,12 @@ package rocky
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"slices"
@@ -33,7 +35,7 @@ type upstreamPage struct {
 
 func parsePage(raw []byte, page int) ([]db.RockyAdvisory, int, error) {
 	var batch upstreamPage
-	if json.Unmarshal(raw, &batch) != nil || batch.Page != page || batch.Total <= 0 || len(batch.Advisories) == 0 || len(batch.Advisories) > 100 {
+	if json.Unmarshal(raw, &batch) != nil || batch.Page != page || batch.Total <= 0 || len(batch.Advisories) == 0 || len(batch.Advisories) != min(100, batch.Total-page*100) {
 		return nil, 0, errors.New("invalid Rocky feed page")
 	}
 	id := regexp.MustCompile(`^RLSA-[0-9]{4}:[0-9]+$`)
@@ -84,7 +86,7 @@ func parsePage(raw []byte, page int) ([]db.RockyAdvisory, int, error) {
 			rows = append(rows, a)
 		}
 	}
-	return rows, (batch.Total + 99) / 100, nil
+	return rows, batch.Total, nil
 }
 
 func fetch(ctx context.Context, page int) ([]db.RockyAdvisory, int, error) {
@@ -103,7 +105,7 @@ func fetch(ctx context.Context, page int) ([]db.RockyAdvisory, int, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, 0, errors.New("Rocky feed unavailable")
+		return nil, 0, statusError(resp.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if err != nil {
@@ -112,61 +114,146 @@ func fetch(ctx context.Context, page int) ([]db.RockyAdvisory, int, error) {
 	return parsePage(raw, page)
 }
 
-func Sync(ctx context.Context, store db.RockyStore, manual bool) error {
-	return refresh(ctx, store, manual, time.Now(), fetch)
+type statusError int
+
+func (s statusError) Error() string { return fmt.Sprintf("Rocky HTTP %d", s) }
+
+func failure(err error) (string, int) {
+	var status statusError
+	var cert *tls.CertificateVerificationError
+	var dns *net.DNSError
+	var network net.Error
+	switch {
+	case errors.As(err, &status):
+		return "http", int(status)
+	case errors.As(err, &cert):
+		return "tls", 0
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout", 0
+	case errors.As(err, &dns):
+		return "dns", 0
+	case errors.As(err, &network):
+		if network.Timeout() {
+			return "timeout", 0
+		}
+		return "network", 0
+	default:
+		return "format", 0
+	}
 }
 
-func refresh(ctx context.Context, store db.RockyStore, manual bool, now time.Time, read func(context.Context, int) ([]db.RockyAdvisory, int, error)) error {
-	feed, err := store.GetRockyFeed()
-	if err != nil {
+// RequestSync persists the job before returning. The server worker, not the
+// browser request, owns the download. A failed run keeps its next unread page.
+func RequestSync(store db.RockyStore) error {
+	for range 3 {
+		f, err := store.GetRockyFeed()
+		if err != nil || f.Running {
+			return err
+		}
+		if f.Total == 0 || f.Next >= f.Pages {
+			f.Next = 0
+		}
+		f.Running = true
+		f.Failed = false
+		f.Failures, f.RetryAt, f.Error, f.HTTPStatus = 0, 0, "", 0
+		err = store.SaveRockyFeed(f, nil)
+		if !errors.Is(err, db.ErrInvalidOperation) {
+			return err
+		}
+	}
+	return db.ErrInvalidOperation
+}
+
+type pageReader func(context.Context, int) ([]db.RockyAdvisory, int, error)
+
+// One lease and one atomic commit per page. Multiple application instances
+// can resume after a worker exits, without overwriting a newer cursor.
+func refresh(ctx context.Context, store db.RockyStore, auto bool, now time.Time, read pageReader) error {
+	f, err := store.GetRockyFeed()
+	if err != nil || f.LeaseUntil > now.UnixMilli() || f.RetryAt > now.UnixMilli() {
 		return err
 	}
-	since := func(ms int64) time.Duration { return now.Sub(time.UnixMilli(ms)) }
-	if !manual && (since(feed.Attempt) < time.Minute || feed.Failed && since(feed.Attempt) < 15*time.Minute) {
-		return nil
-	}
-	page := 0
-	if !manual && since(feed.Updated) < 6*time.Hour {
-		if feed.Next >= feed.Pages {
-			if since(feed.Completed) < 7*24*time.Hour {
+	age := func(ms int64) time.Duration { return now.Sub(time.UnixMilli(ms)) }
+	headOnly := false
+	if !f.Running {
+		if !auto || f.Failed && age(f.Attempt) < 15*time.Minute {
+			return nil
+		}
+		if f.Next >= f.Pages && f.Total > 0 && age(f.Completed) < 7*24*time.Hour {
+			if age(f.Updated) < 6*time.Hour {
 				return nil
 			}
-			feed.Next = 0
-			if feed.Pages > 1 {
-				feed.Next = 1
-			}
+			headOnly = true
+		} else if f.Next >= f.Pages || f.Total == 0 {
+			f.Next = 0
 		}
-		page = feed.Next
+		f.Failures = 0
+		f.Running = true
 	}
-	items, pages, err := read(ctx, page)
+	page := f.Next
+	if headOnly {
+		page = 0
+	}
+	f.LeaseUntil = now.Add(90 * time.Second).UnixMilli()
+	f.Attempt = now.UnixMilli()
+	if err = store.SaveRockyFeed(f, nil); err != nil {
+		return err
+	}
+	f.Revision++
+	rows, total, err := read(ctx, page)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	feed.Attempt = now.UnixMilli()
-	feed.Failed = err != nil
-	if err == nil {
-		if page == 0 {
-			feed.Updated = feed.Attempt
+	f.LeaseUntil = 0
+	f.Failed = err != nil
+	if err != nil {
+		f.Error, f.HTTPStatus = failure(err)
+		f.Failures++
+		f.Running = f.Failures < 3 && !headOnly
+		f.RetryAt = 0
+		if f.Running {
+			f.RetryAt = now.Add(time.Duration(f.Failures) * 30 * time.Second).UnixMilli()
 		}
-		feed.Pages = pages
-		feed.Next = max(feed.Next, page+1)
-		if feed.Next >= pages && (page > 0 || feed.Completed == 0 || pages == 1) {
-			feed.Completed = feed.Attempt
+		if e := store.SaveRockyFeed(f, nil); e != nil {
+			return e
 		}
+		return err
 	}
-	if e := store.SaveRockyFeed(feed, items); e != nil {
-		return e
+	f.Failures, f.RetryAt, f.Error, f.HTTPStatus = 0, 0, "", 0
+	if page == 0 {
+		f.Updated = f.Attempt
+	}
+	f.Total = total
+	f.Pages = (total + 99) / 100
+	if !headOnly {
+		f.Next = page + 1
+	}
+	f.Next = min(f.Next, f.Pages)
+	f.Running = f.Next < f.Pages
+	if !f.Running && !headOnly {
+		f.Completed = f.Attempt
+	}
+	if err = store.SaveRockyFeed(f, rows); err != nil && !errors.Is(err, db.ErrInvalidOperation) {
+		// Rollback left the leased revision intact. Keep the old cursor on write failure.
+		old, e := store.GetRockyFeed()
+		if e == nil && old.Revision == f.Revision {
+			old.LeaseUntil, old.Running, old.Failed, old.Error = 0, false, true, "storage"
+			if e = store.SaveRockyFeed(old, nil); e != nil {
+				return e
+			}
+		}
 	}
 	return err
 }
 
-// Only the public feed is polled. No inventory, credentials or tasks are involved.
-func Run(ctx context.Context, store db.RockyStore) {
-	ticker := time.NewTicker(2 * time.Minute)
+// The environment flag controls scheduled updates only. No project data is
+// read by this worker and only explicitly queued jobs run when auto is off.
+func Run(ctx context.Context, store db.RockyStore, auto bool) {
+	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
-		if err := Sync(ctx, store, false); err != nil && ctx.Err() == nil {
-			log.Warn("Rocky errata refresh unavailable, keeping cached advisories")
+		if err := refresh(ctx, store, auto, time.Now(), fetch); err != nil && ctx.Err() == nil && !errors.Is(err, db.ErrInvalidOperation) {
+			log.WithError(err).Warn("Rocky sync failed, keeping cached advisories")
 		}
 		select {
 		case <-ctx.Done():

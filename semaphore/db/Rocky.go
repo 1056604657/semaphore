@@ -1,14 +1,23 @@
 package db
 
+import "context"
+
 // The public feed is shared. Host evidence is always fetched within a project.
 type RockyFeed struct {
-	Revision  int   `json:"-"`
-	Updated   int64 `json:"updated"`
-	Attempt   int64 `json:"attempt"`
-	Next      int   `json:"next"`
-	Pages     int   `json:"pages"`
-	Failed    bool  `json:"failed"`
-	Completed int64 `json:"completed"`
+	Running    bool   `json:"running"`
+	Total      int    `json:"total"`
+	LeaseUntil int64  `json:"lease_until,omitempty"`
+	RetryAt    int64  `json:"retry_at,omitempty"`
+	Failures   int    `json:"failures,omitempty"`
+	Error      string `json:"error,omitempty"`
+	HTTPStatus int    `json:"http_status,omitempty"`
+	Revision   int    `json:"-"`
+	Updated    int64  `json:"updated"`
+	Attempt    int64  `json:"attempt"`
+	Next       int    `json:"next"`
+	Pages      int    `json:"pages"`
+	Failed     bool   `json:"failed"`
+	Completed  int64  `json:"completed"`
 }
 
 type RockyFix struct {
@@ -43,6 +52,7 @@ type RockyPage struct {
 }
 
 type RockyStore interface {
+	WalkRockyAdvisories(context.Context, func(RockyAdvisory) error) error
 	GetRockyFeed() (RockyFeed, error)
 	SaveRockyFeed(feed RockyFeed, items []RockyAdvisory) error
 	GetRockyAdvisory(id string, major int) (RockyAdvisory, error)

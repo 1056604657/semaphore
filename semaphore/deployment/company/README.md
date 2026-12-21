@@ -88,7 +88,7 @@ docker rm semaphore-ops
 sh run.sh start
 ```
 
-- 云端模板默认关闭 Rocky 公告同步和批量脚本授权。部署机具备公告出口后再设 `SEMAPHORE_ROCKY_FEED=true`。若使用额外 Python 包、Galaxy 角色或集合，应提前随镜像或内部仓库提供，离线环境不要依赖首次启动在线安装。
+- 云端模板默认关闭 Rocky 公告定时同步和批量脚本授权。部署机具备公告出口后再设 `SEMAPHORE_ROCKY_FEED=true`。若使用额外 Python 包、Galaxy 角色或集合，应提前随镜像或内部仓库提供，离线环境不要依赖首次启动在线安装。
 
 ## 可选的本地测试环境
 
@@ -105,13 +105,15 @@ docker compose ps
 
 ## 从 ops.11 或更早版本升级巡检角色
 
-ops.12 至 ops.14 相对 ops.11 无需新增数据库表。先备份数据库和部署密钥，保留原来的 `SEMAPHORE_ACCESS_KEY_ENCRYPTION`。同步更新 GitLab 中完整的 `roles/inspection`，并重新构建部署。核对生效的镜像标签和仓库提交，各节点保持一致。首次手动采集后请检查资产详情，确保清单关联本次任务，再核对安全公告。
+ops.12 至 ops.15 相对 ops.11 无需新增数据库表。先备份数据库和部署密钥，保留原来的 `SEMAPHORE_ACCESS_KEY_ENCRYPTION`。同步更新 GitLab 中完整的 `roles/inspection`，并重新构建部署。核对生效的镜像标签和仓库提交，各节点保持一致。首次手动采集后请检查资产详情，确保清单关联本次任务，再核对安全公告。
 
 已绑定 BCC 账号的凭据只接受完整的本地登录名和密码。手动更新时将 AK、SK 同时填入对应字段。仅修改负责人、用途或轮换日期时保持「替换密钥」关闭。轮换日期只控制提醒。
 
 ## Rocky 官方公告
 
-单容器的 `semaphore.env` 默认关闭后台同步，本地 Compose 默认开启 `SEMAPHORE_ROCKY_FEED=true`。请允许 Semaphore 访问 `https://errata.rockylinux.org`，只请求公共公告分页，不上传内部主机或软件包信息。服务启动后同步最新页，约每 6 小时更新最新页，后台每 2 分钟回补一页历史数据。若禁止定时出站，在 `semaphore.env`（本地 Compose 使用 `.env`） 设置 `SEMAPHORE_ROCKY_FEED=false` 并重新创建应用容器。手动同步仍需访问公告源。直接运行二进制程序时，只有显式配置为 `true` 才启动后台同步。
+在项目「安全公告」点「同步公告」。容器需能通过 HTTPS 访问 `errata.rockylinux.org`，只下载公开数据，不上传主机或软件包信息。单容器默认关闭定时同步，手动点击仍会在服务端跑完全部分页，离开页面不影响进度。失败时检查页面上的错误类型及容器出网策略，恢复后点「继续同步」。从旧版升级后请先手动同步一次。
+
+`SEMAPHORE_ROCKY_FEED=true` 开启定时同步（本地 Compose 默认开启），约每 6 小时更新首页、每周刷新全库。设置为 `false` 并重新创建容器可关闭定时更新。已提交的任务仍会继续。公告库只收录 Rocky 8、9、10 的严重和重要安全公告，数量小于官方源总数。
 
 升级到 2.20.26-ops.9 前备份数据库，迁移新增两张公告表。仅同步公告不会运行 Ansible。主机软件包采集需要按 [Ansible 指南](../../../ansible/README.md) 更新 GitLab 的角色、配置调查变量并人工发起巡检。
 

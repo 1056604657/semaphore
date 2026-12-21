@@ -364,11 +364,9 @@ func runService() {
 	go schedulePool.Run()
 	go taskPool.Run()
 
-	if os.Getenv("SEMAPHORE_ROCKY_FEED") == "true" {
-		feedCtx, stopFeed := context.WithCancel(context.Background())
-		defer stopFeed()
-		go rocky.Run(feedCtx, store)
-	}
+	feedCtx, stopFeed := context.WithCancel(context.Background())
+	defer stopFeed()
+	go rocky.Run(feedCtx, store, os.Getenv("SEMAPHORE_ROCKY_FEED") == "true")
 
 	secretStorageSyncScheduler.Start()
 	defer secretStorageSyncScheduler.Stop()

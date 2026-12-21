@@ -1,6 +1,7 @@
 package sql
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 
@@ -126,4 +127,27 @@ func (d *SqlDb) ListRockyAdvisories(f db.RockyFilter) (p db.RockyPage, err error
 		p.Items = append(p.Items, a)
 	}
 	return
+}
+
+// Stream payloads once per project review, without loading the entire feed into memory.
+func (d *SqlDb) WalkRockyAdvisories(ctx context.Context, visit func(db.RockyAdvisory) error) error {
+	rows, err := d.Sql().Db.QueryContext(ctx, "select payload from rocky_advisory order by published desc,advisory,major")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var payload []byte
+		var a db.RockyAdvisory
+		if err = rows.Scan(&payload); err != nil {
+			return err
+		}
+		if err = json.Unmarshal(payload, &a); err != nil {
+			return err
+		}
+		if err = visit(a); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }

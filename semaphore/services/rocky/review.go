@@ -58,6 +58,14 @@ func indexFixes(a db.RockyAdvisory) fixIndex {
 // This is an advisory-level patch baseline, not proof of exploitability.
 // Never equate an absent or ambiguous package inventory with a patched system.
 func assess(store db.AssetStore, inv db.Inventory, key string, h *assets.Asset, a db.RockyAdvisory, fixes fixIndex, now time.Time) Host {
+	row, _, packages := loadHost(store, inv, key, h, &a, now)
+	if row.Reason != "" {
+		return row
+	}
+	return assessPackages(row, packages, fixes)
+}
+
+func loadHost(store db.AssetStore, inv db.Inventory, key string, h *assets.Asset, a *db.RockyAdvisory, now time.Time) (Host, int, []assets.Package) {
 	row := Host{Inventory: inv.Name, Hostname: h.Hostname, IP: h.IP, ID: h.ID, Account: h.Account, Region: h.Region,
 		At: h.PackageTime, Task: h.PackageTask, State: "review", Evidence: []Evidence{}}
 	if h.Facts != nil {
@@ -77,29 +85,33 @@ func assess(store db.AssetStore, inv db.Inventory, key string, h *assets.Asset, 
 		row.Reason = "noRPM"
 	case now.Sub(*h.PackageTime) > 24*time.Hour || h.PackageTime.After(now) || !h.PackageTime.Equal(*h.Inspected):
 		row.Reason = "stale"
-	case a.Incomplete || len(fixes) == 0:
+	case a != nil && (a.Incomplete || len(a.Fixes) == 0):
 		row.Reason = "noFix"
 	}
 	if row.Reason != "" {
-		return row
+		return row, 0, nil
 	}
 	major, _, _ := strings.Cut(h.Facts.Version, ".")
 	n, err := strconv.Atoi(major)
 	if err != nil || n < 8 || n > 10 {
 		row.Reason = "unconfirmed"
-		return row
+		return row, 0, nil
 	}
-	if n != a.Major {
+	if a != nil && n != a.Major {
 		row.State = "na"
 		row.Reason = "otherOS"
-		return row
+		return row, 0, nil
 	}
 	raw, err := store.GetAssetPackages(inv.ProjectID, inv.ID, key, h.PackageTask)
 	var packages []assets.Package
 	if err != nil || json.Unmarshal([]byte(raw), &packages) != nil || len(packages) != h.PackageCount {
 		row.Reason = "noRPM"
-		return row
+		return row, 0, nil
 	}
+	return row, n, packages
+}
+
+func assessPackages(row Host, packages []assets.Package, fixes fixIndex) Host {
 	below, uncertain, core, running, oldRunning, currentKernel := false, false, false, false, false, false
 	repaired := map[string]bool{}
 	for _, pkg := range packages {
@@ -183,6 +195,15 @@ func assess(store db.AssetStore, inv db.Inventory, key string, h *assets.Asset, 
 }
 
 func Review(ctx context.Context, store db.Store, project int, a db.RockyAdvisory) (Report, error) {
+	fixes := indexFixes(a)
+	r, err := walkHosts(ctx, store, project, func(inv db.Inventory, key string, h *assets.Asset, now time.Time, index int) Host {
+		return assess(store, inv, key, h, a, fixes, now)
+	})
+	slices.SortFunc(r.Rows, func(x, y Host) int { return strings.Compare(x.Hostname, y.Hostname) })
+	return r, err
+}
+
+func walkHosts(ctx context.Context, store db.Store, project int, visit func(db.Inventory, string, *assets.Asset, time.Time, int) Host) (Report, error) {
 	r := Report{At: time.Now().UTC(), Rows: []Host{}, Missing: []string{}}
 	var params db.RetrieveQueryParams
 	params.Ownership.WithoutOwnerOnly = true
@@ -190,7 +211,7 @@ func Review(ctx context.Context, store db.Store, project int, a db.RockyAdvisory
 	if err != nil {
 		return r, err
 	}
-	fixes := indexFixes(a)
+
 	seen := map[string]int{}
 	for _, inv := range inventories {
 		cfg, err := bcc.Parse(inv.Inventory)
@@ -219,19 +240,18 @@ func Review(ctx context.Context, store db.Store, project int, a db.RockyAdvisory
 			if err = ctx.Err(); err != nil {
 				return r, err
 			}
-			row := assess(store, inv, key, h, a, fixes, r.At)
-			if !current[h.Account+" / "+h.Region] {
-				row.Evidence = []Evidence{}
-				row.State, row.Reason = "review", "staleCloud"
-			}
 			if i, ok := seen[key]; ok {
 				r.Rows[i].State, r.Rows[i].Reason = "review", "duplicate"
 				continue
+			}
+			row := visit(inv, key, h, r.At, len(r.Rows))
+			if !current[h.Account+" / "+h.Region] {
+				row.Evidence = []Evidence{}
+				row.State, row.Reason = "review", "staleCloud"
 			}
 			seen[key] = len(r.Rows)
 			r.Rows = append(r.Rows, row)
 		}
 	}
-	slices.SortFunc(r.Rows, func(x, y Host) int { return strings.Compare(x.Hostname, y.Hostname) })
 	return r, nil
 }

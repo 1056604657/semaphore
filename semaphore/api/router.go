@@ -365,6 +365,7 @@ func Route(
 	projectUserAPI := authenticatedAPI.PathPrefix("/project/{project_id}").Subrouter()
 	projectUserAPI.Use(projects.ProjectMiddleware, projects.GetMustCanMiddleware(db.CanManageProjectResources))
 	projectUserAPI.Path("/rocky").HandlerFunc(projects.RockyCatalog).Methods("GET", "POST")
+	projectUserAPI.Path("/rocky/impact").HandlerFunc(projects.RockyImpact).Methods("POST")
 	projectUserAPI.Path("/rocky/{advisory}/{major}").HandlerFunc(projects.RockyDetail).Methods("GET")
 	projectUserAPI.Path("/rocky/{advisory}/{major}/review").HandlerFunc(projects.RockyReview).Methods("POST")
 	projectUserAPI.Path("/host-audit").Handler(auditLogMiddleware(http.HandlerFunc(projects.HostAuditList))).Methods("GET")
