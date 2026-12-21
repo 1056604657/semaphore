@@ -2,7 +2,7 @@
   <div class="ops-page rocky">
     <OpsPageHeader icon="mdi-shield-check-outline" :title="t('title')">
       <v-btn icon :aria-label="$t('assets.read')" :title="$t('assets.read')"
-        :disabled="busy" @click="load(page)">
+        :disabled="busy" @click="refresh">
         <v-icon>mdi-refresh</v-icon>
       </v-btn>
     </OpsPageHeader>
@@ -13,17 +13,17 @@
           <p>{{ t('intro') }}</p>
         </div>
         <div class="actions">
-        <v-btn outlined color="primary" v-if="manager" @click="prepare">
-          <v-icon left small>mdi-package-variant</v-icon>{{ t('capture') }}
-        </v-btn>
-        <v-btn depressed color="primary" v-if="manager" :loading="syncing || feed.running"
-          :disabled="busy || feed.running"
-          data-testid="rocky-sync" @click="load(1, true)">
-          <v-icon left small>mdi-sync</v-icon>{{ t(feed.failed ? 'resume' : 'sync') }}
-        </v-btn>
+          <RockyDaily v-if="manager" :is-admin="isAdmin" :user-permissions="userPermissions"
+            :url="url" :project-id="projectId" :key="projectId" @completed="completed" />
+          <v-btn depressed color="primary" v-if="manager && !impact"
+            :loading="syncing || feed.running"
+            :disabled="busy || feed.running"
+            data-testid="rocky-sync" @click="load(1, true)">
+            <v-icon left small>mdi-sync</v-icon>{{ t(feed.failed ? 'resume' : 'sync') }}
+          </v-btn>
         </div>
       </header>
-      <div class="source">
+      <div class="source" v-if="!manager || !impact || feed.running">
         <v-icon small>mdi-cloud-check-outline</v-icon>
         {{ feed.updated ? t('last') + ' · ' + date(feed.updated) : t('never') }}
         <span v-if="feed.total">{{ t('upstream', {n: feed.total}) }}</span>
@@ -43,7 +43,8 @@
         <button :class="{active: !impact}" data-testid="rocky-catalog"
           @click="impact = false">{{ t('catalog') }}</button>
       </div>
-      <RockyImpact :is-admin="isAdmin" :user-permissions="userPermissions"
+      <RockyImpact ref="review" :syncing="syncing" :loading="busy"
+        @prepare="prepare" @sync="load(1, true)"
         @refresh="load(1)" v-if="manager" v-show="impact" :url="url"
         :feed="feed" :date="date" :project-id="projectId" :now="now"
         :key="projectId" />
@@ -100,6 +101,7 @@
           <template v-else-if="templates.length">
             <v-select v-model="template" :items="templates" return-object dense outlined
               item-text="name" item-value="id" :label="t('selectTemplate')" />
+            <p v-if="template"><code>{{ template.playbook }}</code></p>
             {{ t('manual') }}
           </template>
           <p v-else>
@@ -117,7 +119,7 @@
         </v-card-actions>
       </v-card>
     </v-dialog>
-    <NewTaskDialog v-model="taskDialog" :template="template" :source-task="rpmTask"
+    <NewTaskDialog v-model="taskDialog" :template="template"
       :project-id="projectId" :can-read="true" :key="projectId" />
     <v-dialog :value="!!item" @input="close" scrollable :max-width="report ? 1120 : 800">
       <v-card class="review" v-if="item">
@@ -241,15 +243,19 @@
 
 <script>
 import OpsPageHeader from '@/components/OpsPageHeader.vue';
+import RockyDaily from '@/components/RockyDaily.vue';
 import RockyImpact from '@/components/RockyImpact.vue';
 import axios from 'axios';
+import isSystemCheck from '@/lib/systemCheck';
 import NewTaskDialog from '@/components/NewTaskDialog.vue';
 import PermissionsCheck from '@/components/PermissionsCheck';
 import { USER_PERMISSIONS } from '@/lib/constants';
 
 export default {
   mixins: [PermissionsCheck],
-  components: { RockyImpact, OpsPageHeader, NewTaskDialog },
+  components: {
+    RockyDaily, RockyImpact, OpsPageHeader, NewTaskDialog,
+  },
   props: { projectId: Number },
   data() {
     return {
@@ -262,7 +268,6 @@ export default {
       prepareDialog: false,
       preparing: false,
       taskDialog: false,
-      rpmTask: { environment: JSON.stringify({ inspection_collect_packages: 'true' }) },
       request: 0,
       detail: 0,
       item: null,
@@ -349,6 +354,14 @@ export default {
       if (k !== 'all') return this.counts[k] || 0;
       return Object.values(this.counts).reduce((s, n) => s + n, 0);
     },
+    refresh() {
+      this.load(this.page);
+      if (this.$refs.review) this.$refs.review.readAssets();
+    },
+    completed() {
+      this.refresh();
+      if (this.$refs.review) this.$refs.review.readLatest();
+    },
     async prepare() {
       const pid = this.projectId;
       this.template = null;
@@ -362,14 +375,10 @@ export default {
         ]);
         if (pid !== this.projectId) return;
         const live = (inventories || []).filter((i) => i.type === 'bcc'
-          && !JSON.parse(i.inventory).demo).map((i) => i.id);
-        this.templates = (templates || []).filter((tpl) => {
-          const survey = (tpl.survey_vars || []).find((v) => v.name === 'inspection_collect_packages');
-          return live.includes(tpl.inventory_id) && tpl.playbook.split('/').pop() === 'inspection.yml'
-            && this.can(USER_PERMISSIONS.runProjectTasks, tpl)
-            && survey && !survey.target && (!survey.type || survey.type === 'text'
-              || (survey.type === 'enum' && (survey.values || []).some((v) => v.value === 'true')));
-        });
+          && !i.runner_tag && !JSON.parse(i.inventory).demo).map((i) => i.id);
+        this.templates = (templates || []).filter((tpl) => live.includes(tpl.inventory_id)
+          && this.can(USER_PERMISSIONS.runProjectTasks, tpl)
+          && isSystemCheck(tpl));
         if (this.templates.length === 1) [this.template] = this.templates;
       } catch {
         if (pid === this.projectId) this.prepareError = true;
@@ -528,7 +537,7 @@ export default {
   background:var(--ops-canvas);
   header { display:flex; align-items:center; justify-content:space-between; gap:14px; }
   h2 { font-size:22px; font-weight:600; }
-  .actions { display:flex; flex-wrap:wrap; gap:10px; }
+  .actions { flex-shrink:0; display:flex; flex-wrap:wrap; gap:10px; }
   .source { display:flex; align-items:center; gap:10px; color:var(--ops-muted);
     font-size:13px; margin:2px 0 22px; flex-wrap:wrap; }
   section { background:var(--ops-surface); border:1px solid var(--ops-edge); border-radius:12px;

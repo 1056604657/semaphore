@@ -68,8 +68,7 @@ fi
 grep -q '请在 Limit' "$lab/empty.log"
 export SEMAPHORE_RPM_DIR="$lab"
 for play in connectivity inspection; do
-    ansible-playbook -i "$lab/hosts.yml" "playbooks/$play.yml" --limit rocky-test \
-        -e inspection_collect_packages=true | tee "$lab/$play.log"
+    ansible-playbook -i "$lab/hosts.yml" "playbooks/$play.yml" --limit rocky-test | tee "$lab/$play.log"
     grep -Eq 'changed=0 +unreachable=0 +failed=0' "$lab/$play.log"
 done
 grep -Eq '"主版本": "9"' "$lab/inspection.log"

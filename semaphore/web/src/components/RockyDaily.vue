@@ -46,6 +46,7 @@
               </v-btn>
             </div>
             <template v-if="plan.timers[2].enabled">
+              <v-alert text type="warning" v-if="needsSelection">{{ t('reselect') }}</v-alert>
               <v-select v-model="plan.templates" class="mt-4" outlined dense multiple
                 small-chips :items="templates" :label="t('scope')" :disabled="locked"
                 :hint="t('binding')" persistent-hint />
@@ -89,6 +90,7 @@
 
 <script>
 import axios from 'axios';
+import isSystemCheck from '@/lib/systemCheck';
 import PermissionsCheck from '@/components/PermissionsCheck';
 import { USER_PERMISSIONS } from '@/lib/constants';
 
@@ -101,6 +103,7 @@ export default {
       action: '',
       selected: [],
       confirm: false,
+      needsSelection: false,
       submitting: '',
       poller: null,
       sequence: 0,
@@ -225,13 +228,17 @@ export default {
         const live = (inventories || []).filter((i) => i.type === 'bcc'
           && !JSON.parse(i.inventory).demo);
         this.templates = (templates || []).filter((tpl) => live.some(
-          (i) => i.id === tpl.inventory_id,
-        ) && tpl.playbook.split('/').pop() === 'inspection.yml'
+          (i) => i.id === tpl.inventory_id && !i.runner_tag,
+        ) && isSystemCheck(tpl)
           && this.can(USER_PERMISSIONS.runProjectTasks, tpl)).map((tpl) => ({
           text: `${tpl.name} · ${live.find((i) => i.id === tpl.inventory_id).name}`,
           value: tpl.id,
         }));
-        this.plan = { ...data.plan, templates: data.plan.templates || [] };
+        const configured = data.plan.templates || [];
+        const available = configured.filter((id) => this.templates.some((t) => t.value === id));
+        this.needsSelection = available.length !== configured.length
+          || (data.plan.timers[2].enabled && !data.plan.system_check);
+        this.plan = { ...data.plan, templates: available };
         this.revision = data.revision;
         if (this.active) this.poll(seq);
       } catch {

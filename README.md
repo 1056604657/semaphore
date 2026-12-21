@@ -23,13 +23,13 @@
 ### 4. 添加并运行 Playbook
 
 1. 把 [ansible 目录](ansible/)里的内容作为独立 GitLab 仓库的根目录。在项目 **仓库（Repositories）** 中填 GitLab 地址、分支和只读凭据。
-2. 在 **任务模板（Task Templates）** 新建 Ansible 模板，选刚才的仓库和 BCC 清单，确认已启用 **目标范围（Limit）**。连通性填 `playbooks/connectivity.yml`，系统巡检另建一个模板填 `playbooks/inspection.yml`。
+2. 在 **任务模板（Task Templates）** 新建 Ansible 模板，选刚才的仓库和 BCC 清单，确认已启用 **目标范围（Limit）**。连通性填 `playbooks/connectivity.yml`，另建 **System Check（系统巡检）** 模板填 `playbooks/inspection.yml`。使用本地执行和固定清单，关闭清单与命令行参数覆盖。Rocky 巡检默认采集 RPM，无需参数。
 3. 先运行连通性，点 **选择服务器（Choose servers）**，核对主机名和 IP，只选一台测试机。成功后再跑巡检。以后新增 Playbook，先提交 YAML 到 GitLab，再按相同步骤添加模板。
 
 ### 5. 查看待修复 CVE
 
-打开 **安全公告**，点击 **同步公告**。按[软件包采集说明](ansible/README.md#为-rocky-公告准备软件包清单)更新云资产并手动采集 RPM，完成后点 **核对全部服务器**。点 CVE 查看主机名、IP 和修复版本。先检查未核对的主机和缺失来源，平台不会自动打补丁。
+在 **安全公告** 依次点 **同步公告 → 同步云资产 → 运行系统巡检**。选服务器，等任务成功后点 **核对全部服务器**。已有 24 小时内的清单可直接核对。点 CVE 查看主机名、IP 和当前及修复版本。未核对的主机请单独检查，不会自动打补丁。
 
-在 **安全公告 → 每日计划** 点 **立即执行** 可单独运行某一步，点 **全部执行** 可依次完成同步公告、同步资产、采集 RPM 和生成日报。无需打开定时开关。这里使用内置只读巡检，确认前请核对所选清单。需要每天执行时再勾选步骤、设置时间并保存计划。[查看计划说明](semaphore/deployment/company/README.md#每日计划)
+**每日计划** 可单独执行某一步，也可 **全部执行**。巡检会运行 GitLab 指定分支的最新 System Check，覆盖所选清单内全部符合条件的主机。升级时请先同步整个 [ansible 目录](ansible/) 到 GitLab，再核对模板和分支，重新保存已启用巡检的[每日计划](semaphore/deployment/company/README.md#每日计划)。
 
 [Ansible 使用说明](ansible/README.md) · [开发进度](semaphore/AGENTS/plans/v2.20.26/DEVELOPMENT.md)

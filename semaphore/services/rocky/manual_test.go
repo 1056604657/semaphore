@@ -65,7 +65,7 @@ func TestManualInspectionGrant(t *testing.T) {
 	require.NoError(t, err)
 	user, inventory, key := 12, 1, 3
 	store.inv = db.Inventory{ID: inventory, ProjectID: project.ID, Type: db.InventoryBCC, SSHKeyID: &key, Inventory: `{"accounts":[{"name":"A","region":"bj","key_id":5}]}`}
-	store.tpl = db.Template{ID: 4, ProjectID: project.ID, InventoryID: &inventory, App: db.AppAnsible, Playbook: "playbooks/inspection.yml", TaskParams: db.MapStringAnyField{"allow_override_limit": true}}
+	store.tpl = db.Template{ID: 4, ProjectID: project.ID, InventoryID: &inventory, App: db.AppAnsible, RepositoryID: 8, Playbook: SystemCheckPlaybook, TaskParams: db.MapStringAnyField{"allow_override_limit": true}}
 	get := func() db.RockyDaily { row, e := store.GetRockyDaily(project.ID); require.NoError(t, e); return row }
 	now := time.Now()
 	for _, action := range []string{"all", "inspection"} {

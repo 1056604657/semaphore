@@ -44,12 +44,10 @@
   failed_when: false
   when: ansible_facts['os_family'] == 'RedHat'
 
-- name: 按需采集 RPM 清单
+- name: 采集已安装的 RPM 清单
   tags: [semaphore_asset_packages, semaphore_asset_vendor]
   ansible.builtin.include_tasks: rpm.yml
-  when:
-    - inspection_collect_packages | bool
-    - ansible_facts['os_family'] == 'RedHat'
+  when: ansible_facts['os_family'] == 'RedHat'
 
 - name: 输出逐机巡检摘要
   tags: [semaphore_audit_summary]

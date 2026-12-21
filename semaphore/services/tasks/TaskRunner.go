@@ -689,7 +689,8 @@ func (t *TaskRunner) populateDetails() error {
 		}
 	}
 
-	// Built-in tasks use no repository, environment or template credentials.
+	// RPM collection loads its separately authorized repository at dispatch.
+	// Both specialized paths skip template environment, vaults and hooks.
 	if _, daily := t.Task.Params[rocky.InspectionMarker]; daily {
 		return nil
 	}

@@ -20,6 +20,9 @@ type dailyStore struct {
 	admin bool
 }
 
+func (s *dailyStore) GetRepository(project, id int) (db.Repository, error) {
+	return db.Repository{ID: id, ProjectID: project, GitURL: "https://example.invalid/ops.git", GitBranch: "main"}, nil
+}
 func (s *dailyStore) GetUser(id int) (db.User, error) {
 	if !s.admin {
 		return db.User{}, db.ErrNotFound
@@ -148,7 +151,7 @@ func TestInspectionBindingRevocation(t *testing.T) {
 	require.NoError(t, err)
 	user, inventory, key := 42, 1, 2
 	store.inv = db.Inventory{ID: inventory, ProjectID: project.ID, Type: db.InventoryBCC, SSHKeyID: &key, Inventory: `{"accounts":[{"name":"A","region":"bj","key_id":5}]}`}
-	store.tpl = db.Template{ID: 4, ProjectID: project.ID, InventoryID: &inventory, App: db.AppAnsible, Playbook: "playbooks/inspection.yml", TaskParams: db.MapStringAnyField{"allow_override_limit": true}}
+	store.tpl = db.Template{ID: 4, ProjectID: project.ID, InventoryID: &inventory, App: db.AppAnsible, RepositoryID: 8, Playbook: SystemCheckPlaybook, TaskParams: db.MapStringAnyField{"allow_override_limit": true}}
 	row, err := store.GetRockyDaily(project.ID)
 	require.NoError(t, err)
 	plan, err := ParseDaily(row)
@@ -162,14 +165,35 @@ func TestInspectionBindingRevocation(t *testing.T) {
 	require.NoError(t, err)
 	plan, err = ParseDaily(row)
 	require.NoError(t, err)
+	assert.True(t, plan.SystemCheck)
 	task := db.Task{TemplateID: 4, UserID: &user, ProjectID: project.ID, Params: db.MapStringAnyField{InspectionMarker: plan.Bindings[4]}}
 	assert.True(t, AuthorizedInspection(store, task, &store.inv))
 	store.admin = false
 	assert.False(t, AuthorizedInspection(store, task, &store.inv))
 	store.admin = true
+	repo, err := InspectionRepository(store, task, store.tpl, store.inv)
+	require.NoError(t, err)
+	assert.Equal(t, "main", repo.GitBranch)
+	branch := "unapproved"
+	override := task
+	override.GitBranch = &branch
+	_, err = InspectionRepository(store, override, store.tpl, store.inv)
+	require.ErrorIs(t, err, db.ErrInvalidOperation)
+	override = task
+	override.Playbook = "playbooks/connectivity.yml"
+	_, err = InspectionRepository(store, override, store.tpl, store.inv)
+	require.ErrorIs(t, err, db.ErrInvalidOperation)
+	store.tpl.GitBranch = &branch
+	assert.False(t, AuthorizedInspection(store, task, &store.inv))
+	store.tpl.GitBranch = nil
+	store.tpl.RepositoryID++
+	assert.False(t, AuthorizedInspection(store, task, &store.inv))
+	store.tpl.RepositoryID--
+	store.tpl.Playbook = "other/inspection.yml"
+	assert.False(t, AuthorizedInspection(store, task, &store.inv))
 	store.tpl.Playbook = "playbooks/other.yml"
 	assert.False(t, AuthorizedInspection(store, task, &store.inv))
-	store.tpl.Playbook = "playbooks/inspection.yml"
+	store.tpl.Playbook = SystemCheckPlaybook
 	store.inv.Inventory = `{"accounts":[{"name":"B","region":"bj","key_id":8}]}`
 	assert.False(t, AuthorizedInspection(store, task, &store.inv))
 }
@@ -177,7 +201,7 @@ func TestInspectionBindingRevocation(t *testing.T) {
 type fleetStore struct{ *dailyStore }
 
 func (s *fleetStore) GetTemplate(project, id int) (db.Template, error) {
-	return db.Template{ID: id, ProjectID: project, InventoryID: &id, App: db.AppAnsible, Playbook: "inspection.yml", TaskParams: db.MapStringAnyField{"allow_override_limit": true}}, nil
+	return db.Template{ID: id, ProjectID: project, InventoryID: &id, App: db.AppAnsible, RepositoryID: 8, Playbook: SystemCheckPlaybook, TaskParams: db.MapStringAnyField{"allow_override_limit": true}}, nil
 }
 func TestInspectionQueuesOverlapsOnlyOnce(t *testing.T) {
 	s := &fleetStore{&dailyStore{sql.InitConfigCreateTestStore(), true}}

@@ -155,3 +155,17 @@ func TestIndependentSourceFreshness(t *testing.T) {
 	assert.True(t, s.Current("B / bj", now))
 	assert.False(t, s.Current("C / bj", now))
 }
+
+func TestPackageSummaryOnlyCountsFreshSnapshots(t *testing.T) {
+	now := time.Now()
+	old := now.Add(-25 * time.Hour)
+	h := &Asset{Host: bcc.Host{Target: bcc.Target{Account: "A", Region: "bj"}, Status: "Running"}, State: "current", SSH: "reachable", Inspected: &now, PackageTime: &now, PackageCount: 1, PackageTask: 3}
+	snap := Snapshot{Sources: 2, SyncTimes: map[string]*time.Time{"A / bj": &now, "B / bj": &old}, Rows: map[string]*Asset{"test": h}}
+	assert.Equal(t, PackageSummary{Hosts: 1, Sources: 2, Missing: 1, Fresh: 1, Latest: &now}, snap.PackageSummary(now))
+	h.PackageTime = &old
+	assert.Zero(t, snap.PackageSummary(now).Fresh)
+	h.PackageTime = &now
+	snap.Failed = []string{"A / bj"}
+	assert.Zero(t, snap.PackageSummary(now).Fresh)
+	assert.Equal(t, 2, snap.PackageSummary(now).Missing)
+}

@@ -77,7 +77,23 @@ func TestDailyRPMHandoff(t *testing.T) {
 	job.Inventory.Inventory = "managed:\n  hosts:\n    fixture:\n      ansible_connection: local\n"
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	require.NoError(t, job.collectDaily(ctx, ""))
+	// The connectivity role verifies the remote account. Model that one
+	// command locally, while running the real repository play and callback.
+	require.NoError(t, os.WriteFile(filepath.Join(lab, "id"), []byte("#!/bin/sh\nif [ \"$1\" = -un ]; then echo ansible; else exec /usr/bin/id \"$@\"; fi\n"), 0700))
+	// The local CI host may run Debian. Model a Red Hat family machine
+	// after setup, without changing the production role or passing survey vars.
+	checkout := filepath.Join(lab, "repo")
+	for _, sub := range []string{"playbooks", "roles"} {
+		require.NoError(t, os.CopyFS(filepath.Join(checkout, sub), os.DirFS("../../../ansible/"+sub)))
+	}
+	main := filepath.Join(checkout, "roles/inspection/tasks/main.yml")
+	role, err := os.ReadFile(main)
+	require.NoError(t, err)
+	fixture := strings.Replace(string(role), "- name: 读取系统标识", `- ansible.builtin.set_fact:
+    ansible_facts: "{{ ansible_facts | combine({'os_family': 'RedHat'}) }}"
+- name: 读取系统标识`, 1)
+	require.NoError(t, os.WriteFile(main, []byte(fixture), 0600))
+	require.NoError(t, job.collectDaily(ctx, "", checkout))
 	require.NotNil(t, saved["fixture"].Facts)
 	assert.NotEmpty(t, saved["fixture"].Facts.Arch)
 	assert.NotEmpty(t, saved["fixture"].Facts.Kernel)

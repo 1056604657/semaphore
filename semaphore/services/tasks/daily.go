@@ -11,50 +11,13 @@ import (
 	"time"
 
 	"github.com/semaphoreui/semaphore/db"
+	"github.com/semaphoreui/semaphore/db_lib"
 	"github.com/semaphoreui/semaphore/pkg/task_logger"
 	"github.com/semaphoreui/semaphore/services/assets"
 	"github.com/semaphoreui/semaphore/services/audit"
 	"github.com/semaphoreui/semaphore/services/rocky"
 	"github.com/semaphoreui/semaphore/util"
 )
-
-// A fixed, isolated play. Never execute project Git content, hooks, inventory
-// variables, extra arguments or user-supplied commands on a timer.
-const dailyPlay = `---
-- name: Read-only RPM inventory
-  hosts: managed
-  gather_facts: false
-  become: false
-  tasks:
-    - name: Read system identity
-      ansible.builtin.setup:
-        gather_subset: ["!all", "!min", distribution, architecture, kernel]
-      tags: [semaphore_asset_setup]
-    - name: Read installed packages
-      ansible.builtin.command:
-        argv:
-          - rpm
-          - -qa
-          - --queryformat
-          - '%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\t%{VENDOR}\n'
-      register: packages
-      no_log: true
-      changed_when: false
-      failed_when: packages.rc != 0 or packages.stdout_lines | length == 0
-      tags: [semaphore_asset_packages, semaphore_asset_vendor]
-    - name: Save private manifest on the controller
-      ansible.builtin.copy:
-        content: "{{ packages.stdout }}"
-        dest: "{{ lookup('ansible.builtin.env', 'SEMAPHORE_RPM_DIR') }}/{{ inventory_hostname | hash('sha256') }}.rpm.tsv"
-        mode: "0600"
-      delegate_to: localhost
-      vars:
-        ansible_connection: local
-        ansible_python_interpreter: "{{ ansible_playbook_python }}"
-      no_log: true
-      changed_when: false
-      tags: [semaphore_asset_packages]
-`
 
 func (p *TaskPool) AddDailyInspection(ctx context.Context, task db.Task, user db.User) (db.Task, error) {
 	task.UserID = &user.ID
@@ -71,13 +34,36 @@ func (p *TaskPool) AddDailyInspection(ctx context.Context, task db.Task, user db
 
 func (t *TaskRunner) runDailyInspection(username string) {
 	local, ok := t.job.(*LocalExecutor)
-	if !ok || !rocky.AuthorizedInspection(t.pool.store, t.Task, &t.Inventory) || t.Inventory.SSHKey.Type != db.AccessKeySSH || time.Since(t.Task.Created) > time.Hour {
-		t.Log("Built-in inspection expired or authorization changed")
+	repo, err := rocky.InspectionRepository(t.pool.store, t.Task, t.Template, t.Inventory)
+	if !ok || err != nil || t.Inventory.SSHKey.Type != db.AccessKeySSH || time.Since(t.Task.Created) > time.Hour {
+		t.Log("RPM collection expired or authorization changed")
+		t.SetStatus(task_logger.TaskFailStatus)
+		return
+	}
+	if err = t.pool.encryptionService.DeserializeSecret(&repo.SSHKey); err != nil {
+		t.Log("Cannot load RPM repository credential")
+		t.SetStatus(task_logger.TaskFailStatus)
+		return
+	}
+	checkout, cleanup, err := local.checkoutRPM(repo)
+	if err != nil {
+		t.Log("Cannot fetch playbooks/inspection.yml. Check the repository, branch and read access.")
+		t.SetStatus(task_logger.TaskFailStatus)
+		return
+	}
+	defer cleanup()
+	if local.IsKilled() {
+		t.SetStatus(task_logger.TaskStoppedStatus)
+		return
+	}
+	// A plan may have been revoked while the checkout was in progress.
+	if !rocky.AuthorizedInspection(t.pool.store, t.Task, &t.Inventory) {
+		t.Log("RPM authorization changed")
 		t.SetStatus(task_logger.TaskFailStatus)
 		return
 	}
 	if err := t.prepareCloudInventory(); err != nil {
-		t.Log("Built-in inspection failed cloud target validation")
+		t.Log("RPM collection failed cloud target validation")
 		t.SetStatus(task_logger.TaskFailStatus)
 		return
 	}
@@ -112,10 +98,9 @@ func (t *TaskRunner) runDailyInspection(username string) {
 		}
 	}()
 	t.SetStatus(task_logger.TaskRunningStatus)
-	t.Log("Read-only inspection: collecting system facts and installed RPM versions")
+	t.Log("Running " + rocky.SystemCheckPlaybook + " from the configured repository")
 	finish := t.beginHostAudit(local, username)
-	local.hostAudit.base.Playbook = "Built-in RPM inspection"
-	err = local.collectDaily(ctx, key.SSHAgent.SocketFile)
+	err = local.collectDaily(ctx, key.SSHAgent.SocketFile, checkout)
 	finish()
 	switch {
 	case local.IsKilled():
@@ -129,13 +114,48 @@ func (t *TaskRunner) runDailyInspection(username string) {
 	}
 }
 
-func (t *LocalExecutor) collectDaily(ctx context.Context, socket string) error {
+// Use a private checkout so parallel tasks cannot change the playbook after
+// recording its commit. Never fall back to a cached copy on a failed fetch.
+func (t *LocalExecutor) checkoutRPM(source db.Repository) (string, func(), error) {
+	root := util.Config.GetProjectTmpDir(source.ProjectID)
+	if err := checkTmpDir(root); err != nil {
+		return "", nil, err
+	}
+	dir, err := os.MkdirTemp(root, "rpm-repo-")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	repo := db_lib.GitRepository{Repository: source, TemplateID: t.Template.ID, Logger: t.Logger,
+		Client: db_lib.CreateDefaultGitClient(t.KeyInstaller), ShallowClone: true, TmpDirName: filepath.Base(dir)}
+	if err = repo.Clone(); err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	hash, err := repo.GetLastCommitHash()
+	if err != nil || hash == "" {
+		cleanup()
+		return "", nil, errors.New("missing RPM repository commit")
+	}
+	message, _ := repo.GetLastCommitMessage()
+	t.SetCommit(hash, message)
+	for _, name := range []string{"playbooks", rocky.SystemCheckPlaybook} {
+		info, e := os.Lstat(filepath.Join(dir, name))
+		if e != nil || name == "playbooks" && !info.IsDir() || name == rocky.SystemCheckPlaybook && !info.Mode().IsRegular() {
+			cleanup()
+			return "", nil, errors.New("invalid RPM playbook path")
+		}
+	}
+	return dir, cleanup, nil
+}
+
+func (t *LocalExecutor) collectDaily(ctx context.Context, socket, checkout string) error {
 	dir, err := os.MkdirTemp("", "semaphore-daily-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	for name, content := range map[string]string{"inventory.yml": t.Inventory.Inventory, "inspection.yml": dailyPlay, "ansible.cfg": "[defaults]\nretry_files_enabled = False\n"} {
+	for name, content := range map[string]string{"inventory.yml": t.Inventory.Inventory, "ansible.cfg": "[defaults]\nretry_files_enabled = False\n"} {
 		if err = os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
 			return err
 		}
@@ -162,7 +182,7 @@ func (t *LocalExecutor) collectDaily(ctx context.Context, socket string) error {
 		finish()
 		return errors.New("private RPM capture unavailable")
 	}
-	cmd := exec.CommandContext(ctx, "ansible-playbook", "-i", "inventory.yml", "-f", "10", "inspection.yml")
+	cmd := exec.CommandContext(ctx, "ansible-playbook", "-i", "inventory.yml", "-f", "10", "--limit", "managed", filepath.Join(checkout, rocky.SystemCheckPlaybook))
 	cmd.Dir = dir
 	cmd.Env = t.preparedEnv
 	err = cmd.Run()

@@ -260,3 +260,36 @@ func Preserve(store db.Store, inv db.Inventory) error {
 	_, err = update(store, inv.ProjectID, &inv, func(Fleet, map[string]db.CloudPackages) error { return nil })
 	return err
 }
+
+// PackageSummary reports snapshot availability only. Rocky review separately
+// verifies the OS, package contents and advisory coverage for each host.
+type PackageSummary struct {
+	Hosts   int        `json:"hosts"`
+	Sources int        `json:"sources"`
+	Missing int        `json:"missing"`
+	Fresh   int        `json:"fresh"`
+	Latest  *time.Time `json:"latest,omitempty"`
+}
+
+func (s Snapshot) PackageSummary(now time.Time) PackageSummary {
+	summary := PackageSummary{Sources: s.Sources, Latest: s.Synced}
+	for source := range s.SyncTimes {
+		if !s.Current(source, now) {
+			summary.Missing++
+		}
+	}
+	for _, h := range s.Rows {
+		summary.Hosts++
+		if h.Inspected != nil && (summary.Latest == nil || h.Inspected.After(*summary.Latest)) {
+			summary.Latest = h.Inspected
+		}
+		if h.State == "current" && h.Blocked == "" && h.Status == "Running" &&
+			h.SSH == "reachable" && h.PackageCount > 0 && h.PackageTask != 0 &&
+			h.PackageTime != nil && h.Inspected != nil && h.PackageTime.Equal(*h.Inspected) &&
+			!h.PackageTime.After(now) && now.Sub(*h.PackageTime) <= 24*time.Hour &&
+			s.Current(h.Account+" / "+h.Region, now) {
+			summary.Fresh++
+		}
+	}
+	return summary
+}

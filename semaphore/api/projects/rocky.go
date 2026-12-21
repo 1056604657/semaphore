@@ -114,6 +114,7 @@ func rockyCheck(w http.ResponseWriter, r *http.Request, all bool) {
 			return
 		}
 		report, err := rocky.Impact(r.Context(), store, project.ID)
+		report.FeedTime = feed.Updated
 		if err != nil {
 			helpers.WriteError(w, err)
 			return

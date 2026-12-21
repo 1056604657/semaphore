@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -23,7 +22,8 @@ const (
 	InspectionStep
 	ReportStep
 	stepCount
-	InspectionMarker = "rocky_daily_inspection"
+	InspectionMarker    = "rocky_daily_inspection"
+	SystemCheckPlaybook = "playbooks/inspection.yml"
 )
 
 type Timer struct {
@@ -54,7 +54,8 @@ type ManualRun struct {
 }
 
 type Daily struct {
-	Manual *ManualRun `json:"manual,omitempty"`
+	SystemCheck bool       `json:"system_check,omitempty"`
+	Manual      *ManualRun `json:"manual,omitempty"`
 	Settings
 	Owner    int             `json:"owner"`
 	Saved    int64           `json:"saved"`
@@ -113,7 +114,7 @@ func manager(store db.Store, project, user int) (db.User, bool) {
 // A template change must never redirect an existing grant to another fleet.
 func binding(store db.Store, project, user, id int) (db.Inventory, string, error) {
 	tpl, err := store.GetTemplate(project, id)
-	if err != nil || tpl.InventoryID == nil || tpl.RunnerTag != nil || tpl.Type != db.TemplateTask || path.Base(tpl.Playbook) != "inspection.yml" || bcc.CheckTemplate(tpl) != nil || !bcc.Authorized(store, db.Task{UserID: &user, TemplateID: id, ProjectID: project}) {
+	if err != nil || tpl.InventoryID == nil || tpl.RunnerTag != nil || tpl.Type != db.TemplateTask || tpl.Playbook != SystemCheckPlaybook || bcc.CheckTemplate(tpl) != nil || !bcc.Authorized(store, db.Task{UserID: &user, TemplateID: id, ProjectID: project}) {
 		return db.Inventory{}, "", db.ErrInvalidOperation
 	}
 	inv, err := store.GetInventory(project, *tpl.InventoryID)
@@ -125,7 +126,45 @@ func binding(store db.Store, project, user, id int) (db.Inventory, string, error
 	if err != nil || key.Type != db.AccessKeySSH {
 		return inv, "", db.ErrInvalidOperation
 	}
-	return inv, fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%s", inv.ID, *inv.SSHKeyID, inv.Inventory)))), nil
+	_, hash, err := inspectionSource(store, tpl, inv)
+	return inv, hash, err
+}
+
+// Saving a plan grants access to the chosen branch, including future reviewed
+// commits. A different repository, branch or playbook needs a new grant.
+func inspectionSource(store db.Store, tpl db.Template, inv db.Inventory) (db.Repository, string, error) {
+	if inv.SSHKeyID == nil || tpl.Playbook != SystemCheckPlaybook || tpl.ProjectID != inv.ProjectID || tpl.InventoryID == nil || *tpl.InventoryID != inv.ID {
+		return db.Repository{}, "", db.ErrInvalidOperation
+	}
+	repo, err := store.GetRepository(inv.ProjectID, tpl.RepositoryID)
+	if err != nil || repo.ProjectID != inv.ProjectID || repo.ID != tpl.RepositoryID || repo.GetType() == db.RepositoryLocal || repo.GitURL == "" {
+		return db.Repository{}, "", db.ErrInvalidOperation
+	}
+	if !repo.Monorepo && tpl.GitBranch != nil && *tpl.GitBranch != "" {
+		repo.GitBranch = *tpl.GitBranch
+	}
+	if repo.GitBranch == "" {
+		return db.Repository{}, "", db.ErrInvalidOperation
+	}
+	raw, err := json.Marshal([]any{tpl.ProjectID, tpl.ID, tpl.Playbook, repo.ID, repo.GitURL, repo.GitBranch, repo.SSHKeyID, inv.ID, *inv.SSHKeyID, inv.Inventory})
+	if err != nil {
+		return db.Repository{}, "", err
+	}
+	return repo, fmt.Sprintf("%x", sha256.Sum256(raw)), nil
+}
+
+// Check the exact repository and template the worker will use, even if they
+// were loaded at different times during task preparation.
+func InspectionRepository(store db.Store, task db.Task, tpl db.Template, inv db.Inventory) (db.Repository, error) {
+	if !AuthorizedInspection(store, task, &inv) || task.TemplateID != tpl.ID || task.Playbook != "" && task.Playbook != SystemCheckPlaybook || task.GitBranch != nil || task.CommitHash != nil {
+		return db.Repository{}, db.ErrInvalidOperation
+	}
+	repo, hash, err := inspectionSource(store, tpl, inv)
+	marker, _ := task.Params[InspectionMarker].(string)
+	if err != nil || !strings.HasSuffix(marker, hash) {
+		return db.Repository{}, db.ErrInvalidOperation
+	}
+	return repo, nil
 }
 
 func scope(store db.Store, project, user int, templates []int) (map[int]string, error) {
@@ -225,6 +264,7 @@ func Configure(store db.Store, row db.RockyDaily, user int, s Settings, now time
 			return err
 		}
 	}
+	d.SystemCheck = s.Timers[InspectionStep].Enabled
 	d.Settings = s
 	d.Saved = now.UnixMilli()
 	d.Owner = user
@@ -503,7 +543,7 @@ func (s Scheduler) execute(ctx context.Context, project, i int, d *Daily, step *
 			}
 			if manual {
 				task.Params[InspectionMarker] = d.Manual.ID + hash
-				task.Message = "Manual read-only RPM inventory"
+				task.Message = "Manual System Check"
 			}
 			queued, e := s.Queue(ctx, *task, user)
 			if e != nil {
@@ -549,5 +589,5 @@ func inspectionTask(project, id int, hash string, snap assets.Snapshot, now time
 	if len(targets) == 0 || len(targets) > 1000 {
 		return nil, true
 	}
-	return &db.Task{ProjectID: project, TemplateID: id, Message: "Scheduled read-only RPM inventory", Params: db.MapStringAnyField{InspectionMarker: hash, "limit": names, "bcc_targets": targets}}, partial
+	return &db.Task{ProjectID: project, TemplateID: id, Message: "Scheduled System Check", Params: db.MapStringAnyField{InspectionMarker: hash, "limit": names, "bcc_targets": targets}}, partial
 }

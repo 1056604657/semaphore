@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/gorilla/mux"
 	"github.com/semaphoreui/semaphore/api/helpers"
@@ -142,6 +143,10 @@ func ProjectAssets(decrypt bcc.Decryptor) http.HandlerFunc {
 		}
 		if err != nil {
 			helpers.WriteError(w, err)
+			return
+		}
+		if r.URL.Query().Get("summary") == "1" {
+			helpers.WriteJSON(w, http.StatusOK, snap.PackageSummary(time.Now()))
 			return
 		}
 		helpers.WriteJSON(w, http.StatusOK, snap)
