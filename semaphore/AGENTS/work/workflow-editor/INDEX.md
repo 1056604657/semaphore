@@ -13,4 +13,4 @@ Workflows-as-Code direction.
 | Picking up an open editor item (bottom-sheet properties, run-view node panel, multi-select, viewport storage) | `editor-architecture.md` |
 | Implementing or changing workflow outputs and edge input mappings (by name / explicit): file format, limits, storage shape, type coercion, fallback | `artifacts.md` |
 | Anything about `set_stats` / workflow artifacts — especially before promising it works | `artifacts.md` |
-| Re-shooting editor screenshots, re-running the Playwright checklists, regenerating the hotkeys SVG, or opening the approved node mock | `mocks/README.md` |
+| Running the Playwright checks, capturing screenshots, or generating the hotkeys SVG | `mocks/README.md` |

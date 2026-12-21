@@ -63,4 +63,6 @@ __debug_bin*
 /*.sqlite*
 /pro_impl/
 /AGENTS/tmp/*
+/AGENTS/agents/context-cleanup/report.txt
+/package-lock.json
 /docs/

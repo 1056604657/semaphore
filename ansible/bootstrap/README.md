@@ -1,5 +1,10 @@
 # 用百度云控制台初始化 Rocky Linux 9
 
+脚本不会生成密钥对，也不会自动更新部署机的 `known_hosts`。
+
+- **登录公钥**由 Semaphore 提供。脚本把它写到目标机的 `/home/ansible/.ssh/authorized_keys`，私钥留在 Semaphore。
+- **主机公钥**由目标机的 SSH 服务提供。脚本读取并打印已有公钥，管理员核对后追加到部署机的 `/opt/semaphore-ops/known_hosts`。
+
 1. 在 Semaphore 项目「凭据中心」生成用户名为 `ansible` 的 SSH 密钥对。也可导入已有私钥并使用它对应的公钥。私钥只保存在凭据中心，不放到目标机。
 2. 打开 [init-ansible.sh](init-ansible.sh)，在本地副本中把 `REPLACE_WITH_ANSIBLE_PUBLIC_KEY` 换成一整行 OpenSSH 公钥，如 `ssh-ed25519 AAAA…`。保留上下两行分隔符。不要提交修改后的脚本。
 3. 从百度云控制台登录目标机，保留原管理通道，以 root 粘贴**整个脚本**执行。无需上传文件。确认打印的主机名与 BCC 实例相符。

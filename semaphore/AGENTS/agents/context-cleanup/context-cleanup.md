@@ -42,11 +42,8 @@ cleared at the start of every run — the previous output does not survive the n
 nothing was found this time.
 
 `AGENTS/agents/context-cleanup/ignore.txt` holds one path from the project root per line, `#` starts
-a comment; right now it holds `AGENTS/agents/setup` — the setup instructions name files the setup
-creates later — and `AGENTS/agents/context-cleanup` — this file quotes sample paths on purpose;
-`--prose` flags both. Skipping closes a folder to READING, not to checking: a link
-from a live doc into an archived one is still verified. No file — nothing is skipped;
-`--ignore /dev/null` clears the list.
+a comment. The current list skips this tool's own examples when scanning prose.
+Links into skipped directories are still checked. Use `--ignore /dev/null` to scan all directories.
 
 A link counts as alive only if it resolves **from its own file's folder** — a path from the repo
 root does not always work for the reader. An exception is made for `AGENTS/agent-primary.md` and

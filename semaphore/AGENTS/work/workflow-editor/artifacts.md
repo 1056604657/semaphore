@@ -298,8 +298,8 @@ answer or a variable group is no longer evaluated, and secrets no longer appear 
   (`WorkflowGraph.inputs`, `setEdge` applies condition and inputs as one undo step) and marks an
   explicit edge with a swap icon on its pill and the `WorkflowGraph__conn--explicit` class. The
   task dialog's Details tab shows an "Outputs" table (`values`) and "Not captured" chips
-  (`skipped` with the reason); the run view card says "N outputs" for a producer. Screenshots
-  and the Playwright checks: `mocks/README.md` (`shoot-inputs.cjs`, `interact-inputs.cjs`).
+  (`skipped` with the reason); the run view card says "N outputs" for a producer. Screenshot scripts
+  and Playwright checks: `mocks/README.md` (`shoot-inputs.cjs`, `interact-inputs.cjs`).
 - Still as before: `GET /project/{p}/workflows/{w}/runs/{r}/artifacts` (`api/router.go`,
   `api-docs.yml`) → `WorkflowService.GetWorkflowRunArtifacts`, used by nothing in the UI.
 - ⚠️ 2026-10-04: the server never applies survey defaults or validates survey types — only the

@@ -130,7 +130,7 @@ Denis rejected a custom canvas, a library swap and a second Vue 3 runtime (2026-
 - Backend: `db/Workflow.go`, `db/WorkflowStore_pro.go`, `pro_impl/db/sql/workflow.go`,
   `db/sql/migrations/v2.18.15.sql`, `v2.20.8.sql` + `db/sql/migration_2_20_8.go` (revisions),
   `pro/db/Workflow.go`, `pro_interfaces/workflow_*.go`, `api/router.go` (workflow routes).
-- Tests: `web/tests/unit/workflow*.spec.js`; Playwright checklists and screenshots in `mocks/`
+- Tests: `web/tests/unit/workflow*.spec.js`; Playwright checks and screenshot scripts in `mocks/`
   (`mocks/README.md`). Docs: `docs/docs/user-guide/workflows.md`, `docs/static/assets/workflow-*`.
 - References: `TASK@88179c9bc1`, `RESEARCH@5bf4fc406f`, `RESEARCH@e6d5aa256f`;
   https://github.com/semaphoreui/semaphore/pull/3488 (Copilot original, open),

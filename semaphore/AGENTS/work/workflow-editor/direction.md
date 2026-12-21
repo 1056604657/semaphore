@@ -10,8 +10,7 @@ Decision (Denis): no custom canvas and no library swap — Drawflow stays; only 
 UX are redone n8n-style (nodes mounted as Vue components with `parent: this`, edge overlays, own
 wheel/zoom/fit, quick-add «+»). Standing guardrails: no new npm dependency, no Drawflow patching,
 no API/DB change and no second Vue 3 runtime without asking first; no autosave; the palette stays.
-Decisions, status and open items: `editor-architecture.md`; the approved mock, screenshots and
-shooting scripts: `mocks/README.md`.
+See `editor-architecture.md` for design decisions and `mocks/README.md` for the test scripts.
 
 ## Workflows-as-Code (2026-09-27)
 
