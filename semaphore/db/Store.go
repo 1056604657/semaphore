@@ -70,13 +70,14 @@ type ObjectReferrer struct {
 }
 
 type ObjectReferrers struct {
-	Templates    []ObjectReferrer `json:"templates"`
-	Inventories  []ObjectReferrer `json:"inventories"`
-	Repositories []ObjectReferrer `json:"repositories"`
-	Integrations []ObjectReferrer `json:"integrations"`
-	Schedules    []ObjectReferrer `json:"schedules"`
-	AccessKeys   []ObjectReferrer `json:"access_keys"`
-	HostConfigs  []ObjectReferrer `json:"host_configs"`
+	CloudAccounts []ObjectReferrer `json:"cloud_accounts,omitempty"`
+	Templates     []ObjectReferrer `json:"templates"`
+	Inventories   []ObjectReferrer `json:"inventories"`
+	Repositories  []ObjectReferrer `json:"repositories"`
+	Integrations  []ObjectReferrer `json:"integrations"`
+	Schedules     []ObjectReferrer `json:"schedules"`
+	AccessKeys    []ObjectReferrer `json:"access_keys"`
+	HostConfigs   []ObjectReferrer `json:"host_configs"`
 }
 
 type IntegrationReferrers struct {
@@ -643,6 +644,7 @@ type Store interface {
 	WorkflowRoleManager
 	InventoryManager
 	AssetStore
+	CloudStore
 	HostAuditStore
 	ScriptStore
 	RockyStore

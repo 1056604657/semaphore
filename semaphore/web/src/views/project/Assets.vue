@@ -1,6 +1,7 @@
 <template>
   <div class="ops-page assets">
     <OpsPageHeader icon="mdi-server-network" :title="label('title')">
+      <CloudAccounts v-if="manager" :key="projectId" :project-id="projectId" @changed="init" />
       <v-btn icon :aria-label="label('read')" :title="label('read')"
         :disabled="loading" @click="init">
         <v-icon>mdi-refresh</v-icon>
@@ -202,13 +203,14 @@
 </template>
 
 <script>
+import CloudAccounts from '@/components/CloudAccounts.vue';
 import OpsPageHeader from '@/components/OpsPageHeader.vue';
 import axios from 'axios';
 import PermissionsCheck from '@/components/PermissionsCheck';
 import { USER_PERMISSIONS } from '@/lib/constants';
 
 export default {
-  components: { OpsPageHeader },
+  components: { OpsPageHeader, CloudAccounts },
   mixins: [PermissionsCheck],
   props: { projectId: Number, user: Object },
   data() {
@@ -254,6 +256,7 @@ export default {
       return `/api/project/${this.projectId}/inventory`;
     },
     endpoint() {
+      if (this.inventory === 'project') return `/api/project/${this.projectId}/cloud-assets`;
       return `${this.url}/${this.inventory}/assets`;
     },
     rows() {
@@ -415,9 +418,15 @@ export default {
       const previous = this.inventory;
       this.inventory = null;
       try {
-        const { data } = await axios.get(`${this.url}?app=ansible`);
+        const [{ data }, directory] = await Promise.all([
+          axios.get(`${this.url}?app=ansible`),
+          axios.get(`/api/project/${this.projectId}/cloud-accounts`),
+        ]);
         if (this.request !== id) return;
         this.inventories = (data || []).filter((i) => i.type === 'bcc');
+        if (directory.data.accounts.length) {
+          this.inventories.unshift({ id: 'project', name: this.$t('bcc.allAccounts') });
+        }
         const item = this.inventories.find((i) => i.id === previous) || this.inventories[0];
         if (item) {
           this.inventory = item.id;

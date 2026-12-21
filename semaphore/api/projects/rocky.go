@@ -172,6 +172,9 @@ func RockyDaily(w http.ResponseWriter, r *http.Request) {
 			helpers.WriteError(w, err)
 			return
 		}
+		if report != nil {
+			report.Pending = nil
+		}
 		helpers.WriteJSON(w, http.StatusOK, map[string]any{"report": report})
 		return
 	}

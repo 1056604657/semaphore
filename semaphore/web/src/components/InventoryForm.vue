@@ -92,31 +92,39 @@
       <v-switch v-model="cloud.demo" inset dense class="mt-0" hide-details
         :label="$t('bcc.preview')" />
       <v-alert text dense color="info" class="mt-3">
-        {{ $t(cloud.demo ? 'bcc.previewHelp' : 'bcc.configHelp') }}
+        {{ cloudHelp }}
       </v-alert>
       <template v-if="!cloud.demo">
+        <v-select dense outlined :label="$t('bcc.accountScope')" :items="scopeItems"
+          v-model="accountMode" data-testid="account-mode" />
+        <v-autocomplete v-if="accountMode === 'subset'" dense outlined multiple small-chips
+          deletable-chips :label="$t('bcc.directory')" :items="accountChoices" v-model="sourceIds"
+          :rules="[v => !!v.length || $t('bcc.required')]" />
         <v-text-field dense outlined type="number" min="1" max="20" step="1"
           :label="$t('bcc.parallel')" :hint="$t('bcc.parallelHelp')" persistent-hint
           v-model.number="cloud.concurrency"
           :rules="[v => (Number.isInteger(v) && v >= 1 && v <= 20) || $t('bcc.parallelHelp')]" />
-        <div v-for="(row, index) in cloud.accounts" :key="index" class="d-flex align-start">
-          <v-autocomplete outlined dense :label="$t('bcc.credential')" :items="cloudKeys"
-            item-text="name" item-value="id" v-model="row.key_id" style="width: 42%"
-            :rules="[v => !!v || $t('bcc.required')]"
-            @change="fillAccount(row)" />
-          <v-text-field outlined dense class="mx-2" style="width: 30%" maxlength="40"
-            v-model.trim="row.name" :label="$t('bcc.account')"
-            :rules="[v => !!v || $t('bcc.required')]" />
-          <v-combobox outlined dense style="width: 22%" :label="$t('bcc.region')"
-            :items="['bj', 'gz', 'su', 'sh', 'cd', 'wh', 'bd', 'hkg']" v-model="row.region"
-            :rules="[v => /^[a-z][a-z0-9-]{0,19}$/.test(v || '') || $t('bcc.regionCode')]" />
-          <v-btn icon :aria-label="$t('bcc.remove')" :disabled="cloud.accounts.length === 1"
-            @click="cloud.accounts.splice(index, 1)"><v-icon small>mdi-close</v-icon></v-btn>
-        </div>
-        <v-btn text color="primary" :disabled="cloud.accounts.length >= 100"
-          @click="cloud.accounts.push({region: 'bj'})">
-          <v-icon left>mdi-plus</v-icon>{{ $t('bcc.addAccount') }}
-        </v-btn>
+        <template v-if="accountMode === 'inline'">
+          <div v-for="(row, index) in cloud.accounts" :key="index"
+            class="d-flex align-start">
+            <v-autocomplete outlined dense :label="$t('bcc.credential')" :items="cloudKeys"
+              item-text="name" item-value="id" v-model="row.key_id" style="width: 42%"
+              :rules="[v => !!v || $t('bcc.required')]"
+              @change="fillAccount(row)" />
+            <v-text-field outlined dense class="mx-2" style="width: 30%" maxlength="40"
+              v-model.trim="row.name" :label="$t('bcc.account')"
+              :rules="[v => !!v || $t('bcc.required')]" />
+            <v-combobox outlined dense style="width: 22%" :label="$t('bcc.region')"
+              :items="['bj', 'gz', 'su', 'sh', 'cd', 'wh', 'bd', 'hkg']" v-model="row.region"
+              :rules="[v => /^[a-z][a-z0-9-]{0,19}$/.test(v || '') || $t('bcc.regionCode')]" />
+            <v-btn icon :aria-label="$t('bcc.remove')" :disabled="cloud.accounts.length === 1"
+              @click="cloud.accounts.splice(index, 1)"><v-icon small>mdi-close</v-icon></v-btn>
+          </div>
+          <v-btn text color="primary" :disabled="cloud.accounts.length >= 100"
+            @click="cloud.accounts.push({region: 'bj'})">
+            <v-icon left>mdi-plus</v-icon>{{ $t('bcc.addAccount') }}
+          </v-btn>
+        </template>
       </template>
     </div>
 
@@ -197,6 +205,7 @@
 <script>
 /* eslint-disable import/no-extraneous-dependencies,import/extensions */
 
+import axios from 'axios';
 import ItemFormBase from '@/components/ItemFormBase';
 
 import { codemirror } from 'vue-codemirror';
@@ -255,11 +264,29 @@ export default {
         id: 'file',
         name: 'File',
       }],
+      accountMode: 'inline',
+      sourceIds: [],
+      accountChoices: [],
       cloud: { demo: false, concurrency: 10, accounts: [{ region: 'bj' }] },
       keys: null,
       repositories: null,
       runnerTags: null,
     };
+  },
+
+  watch: {
+    async accountMode(mode) {
+      if (mode !== 'subset') return;
+      this.accountChoices = [];
+      try {
+        const { data } = await axios.get(`/api/project/${this.projectId}/cloud-accounts`);
+        this.accountChoices = data.managed.map((a) => ({
+          text: `${a.name} · ${a.region}`, value: `${a.key_id}/${a.region}`,
+        }));
+      } catch {
+        this.formError = this.$t('bcc.loadError');
+      }
+    },
   },
 
   computed: {
@@ -270,6 +297,15 @@ export default {
         return null;
       }
       return this.keys.filter((key) => ['ssh', 'login_password', 'none'].includes(key.type));
+    },
+    cloudHelp() {
+      if (this.cloud.demo) return this.$t('bcc.previewHelp');
+      return this.$t(`bcc.${this.accountMode === 'inline' ? 'config' : this.accountMode}Help`);
+    },
+    scopeItems() {
+      return ['inline', 'allAccounts', 'subset'].map((value) => ({
+        text: this.$t(`bcc.${value}`), value,
+      }));
     },
     cloudKeys() {
       return (this.loginPasswordKeys || []).filter((key) => !key.source_storage_type);
@@ -313,6 +349,9 @@ export default {
 
     afterLoadData() {
       const cfg = this.item.type === 'bcc' ? JSON.parse(this.item.inventory) : {};
+      this.accountMode = cfg.all_accounts ? 'allAccounts' : 'inline';
+      if (cfg.source_ids) this.accountMode = 'subset';
+      this.sourceIds = cfg.source_ids || [];
       this.cloud = {
         demo: !!cfg.demo,
         concurrency: cfg.concurrency || 10,
@@ -329,7 +368,11 @@ export default {
 
     beforeSave() {
       if (this.item.type === 'bcc') {
-        this.item.inventory = JSON.stringify(this.cloud.demo ? { demo: true } : this.cloud);
+        const { concurrency } = this.cloud;
+        let config = this.cloud;
+        if (this.accountMode === 'allAccounts') config = { all_accounts: true, concurrency };
+        if (this.accountMode === 'subset') config = { source_ids: this.sourceIds, concurrency };
+        this.item.inventory = JSON.stringify(this.cloud.demo ? { demo: true } : config);
       }
       // The repository selector is only shown for "file" inventories; a value
       // left over from a previous type must not be submitted.

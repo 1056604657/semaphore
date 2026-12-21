@@ -7,6 +7,7 @@ import (
 
 	"github.com/semaphoreui/semaphore/api/helpers"
 	"github.com/semaphoreui/semaphore/db"
+	"github.com/semaphoreui/semaphore/services/assets"
 	"github.com/semaphoreui/semaphore/services/audit"
 )
 
@@ -173,6 +174,10 @@ func UpdateInventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := assets.Preserve(helpers.Store(r), oldInventory); err != nil {
+		helpers.WriteError(w, err)
+		return
+	}
 	if err := helpers.Store(r).UpdateInventory(inventory); err != nil {
 		helpers.WriteError(w, err)
 		return
@@ -198,6 +203,10 @@ func UpdateInventory(w http.ResponseWriter, r *http.Request) {
 // RemoveInventory deletes an inventory from the database
 func RemoveInventory(w http.ResponseWriter, r *http.Request) {
 	inventory := helpers.GetFromContext(r, "inventory").(db.Inventory)
+	if err := assets.Preserve(helpers.Store(r), inventory); err != nil {
+		helpers.WriteError(w, err)
+		return
+	}
 	err := helpers.Store(r).DeleteInventory(inventory.ProjectID, inventory.ID)
 	if errors.Is(err, db.ErrInvalidOperation) {
 		helpers.WriteJSON(w, http.StatusBadRequest, map[string]any{

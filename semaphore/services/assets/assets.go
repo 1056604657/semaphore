@@ -44,6 +44,8 @@ type Event struct {
 }
 
 type Asset struct {
+	legacyInventory int
+	legacyKey       string
 	bcc.Host
 	Seen         time.Time  `json:"seen"`
 	State        string     `json:"state"`
@@ -58,12 +60,13 @@ type Asset struct {
 }
 
 type Snapshot struct {
-	Demo     bool              `json:"demo"`
-	Synced   *time.Time        `json:"synced,omitempty"`
-	Failed   []string          `json:"failed"`
-	Sources  int               `json:"sources"`
-	Rows     map[string]*Asset `json:"rows"`
-	Bindings string            `json:"bindings,omitempty"`
+	SyncTimes map[string]*time.Time `json:"sync_times,omitempty"`
+	Demo      bool                  `json:"demo"`
+	Synced    *time.Time            `json:"synced,omitempty"`
+	Failed    []string              `json:"failed"`
+	Sources   int                   `json:"sources"`
+	Rows      map[string]*Asset     `json:"rows"`
+	Bindings  string                `json:"bindings,omitempty"`
 }
 
 func (a *Asset) record(e Event) {
@@ -78,8 +81,25 @@ func digest(v any) string {
 	return fmt.Sprintf("%x", sha256.Sum256(raw))
 }
 
-// A renamed or re-bound account must never inherit data from a different cloud identity.
+func source(cfg bcc.Config, t bcc.Target) (bcc.Account, bool) {
+	for _, a := range cfg.Accounts {
+		if t.Provider == "" && a.Name == t.Account && a.Region == t.Region {
+			return a, true
+		}
+	}
+	return bcc.Account{}, false
+}
 func key(cfg bcc.Config, t bcc.Target) string {
+	if cfg.Demo {
+		return legacyKey(cfg, t)
+	}
+	a, ok := source(cfg, t)
+	if !ok {
+		return ""
+	}
+	return digest([]any{"bcc", a.KeyID, a.Region, t.ID})
+}
+func legacyKey(cfg bcc.Config, t bcc.Target) string {
 	id := 0
 	if !cfg.Demo {
 		i := slices.IndexFunc(cfg.Accounts, func(a bcc.Account) bool { return a.Name == t.Account && a.Region == t.Region })
@@ -113,7 +133,7 @@ func load(store db.AssetStore, inv db.Inventory, cfg bcc.Config) (Snapshot, db.A
 		s.Failed = nil
 		s.Sources = len(cfg.Accounts)
 		for k, a := range s.Rows {
-			if k != key(cfg, a.Target) {
+			if k != legacyKey(cfg, a.Target) {
 				delete(s.Rows, k)
 			}
 		}
@@ -121,10 +141,14 @@ func load(store db.AssetStore, inv db.Inventory, cfg bcc.Config) (Snapshot, db.A
 	return s, raw, nil
 }
 
-func Read(store db.AssetStore, inv db.Inventory) (Snapshot, error) {
-	cfg, err := bcc.Parse(inv.Inventory)
+func Read(store db.Store, inv db.Inventory) (Snapshot, error) {
+	cfg, err := bcc.Resolve(store, inv)
 	if err != nil || inv.Type != db.InventoryBCC {
 		return Snapshot{}, db.ErrInvalidOperation
+	}
+	if !cfg.Demo {
+		f, _, err := LoadFleet(store, inv.ProjectID)
+		return f.View(cfg), err
 	}
 	s, _, err := load(store, inv, cfg)
 	return s, err
@@ -222,9 +246,12 @@ func reconcile(s *Snapshot, cfg bcc.Config, r bcc.Result, at time.Time, user int
 }
 
 func Sync(ctx context.Context, store db.Store, inv db.Inventory, decrypt bcc.Decryptor, user int) (Snapshot, error) {
-	cfg, err := bcc.Parse(inv.Inventory)
+	cfg, err := bcc.Resolve(store, inv)
 	if err != nil || inv.Type != db.InventoryBCC {
 		return Snapshot{}, db.ErrInvalidOperation
+	}
+	if !cfg.Demo {
+		return syncFleet(ctx, store, inv.ProjectID, &inv, cfg, decrypt, user)
 	}
 	at := time.Now().UTC()
 	result, err := bcc.Discover(ctx, inv, store, decrypt)
@@ -250,13 +277,13 @@ func Sync(ctx context.Context, store db.Store, inv db.Inventory, decrypt bcc.Dec
 
 // Import only observations for the exact targets verified by the task runner.
 // A partial task is not an inventory sync: other assets retain their state.
-func Record(store db.AssetStore, inv db.Inventory, task db.Task, verified []bcc.Host, at time.Time, observations map[string]Observation) error {
-	cfg, err := bcc.Parse(inv.Inventory)
+func Record(store db.Store, inv db.Inventory, task db.Task, verified bcc.Result, at time.Time, observations map[string]Observation) error {
+	cfg, err := bcc.Resolve(store, inv)
 	if err != nil || cfg.Demo || inv.Type != db.InventoryBCC || task.ProjectID != inv.ProjectID || task.UserID == nil {
 		return db.ErrInvalidOperation
 	}
-	_, err = modify(store, inv, cfg, task.ID, func(s *Snapshot, packages map[string]string) error {
-		for _, h := range verified {
+	_, err = update(store, inv.ProjectID, &inv, func(f Fleet, packages map[string]db.CloudPackages) error {
+		for _, h := range verified.Hosts {
 			o, ok := observations[h.Hostname]
 			if !ok || h.Blocked != "" || h.ID == "" {
 				continue
@@ -264,6 +291,15 @@ func Record(store db.AssetStore, inv db.Inventory, task db.Task, verified []bcc.
 			k := key(cfg, h.Target)
 			if k == "" {
 				return db.ErrInvalidOperation
+			}
+			acc, _ := source(cfg, h.Target)
+			if !slices.Contains(verified.VerifiedAccounts, acc) {
+				return db.ErrInvalidOperation
+			}
+			s := f[acc.SourceID()]
+			if s.Rows == nil {
+				s.Rows = map[string]*Asset{}
+				f[acc.SourceID()] = s
 			}
 			a := s.Rows[k]
 			if a == nil || s.Synced == nil || s.Synced.Before(at) {
@@ -285,7 +321,7 @@ func Record(store db.AssetStore, inv db.Inventory, task db.Task, verified []bcc.
 				if err != nil {
 					return err
 				}
-				packages[k] = string(data)
+				packages[k] = db.CloudPackages{TaskID: task.ID, Payload: string(data)}
 				a.PackageTask = task.ID
 				a.PackageCount = len(o.Packages)
 				a.PackageTime = &at

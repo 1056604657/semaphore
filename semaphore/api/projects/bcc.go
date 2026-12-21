@@ -20,7 +20,7 @@ func validateInventory(store db.Store, inv *db.Inventory) error {
 	if inv.Type != db.InventoryBCC {
 		return nil
 	}
-	cfg, err := bcc.Parse(inv.Inventory)
+	cfg, err := bcc.ResolveEdit(store, *inv)
 	if err != nil {
 		return common_errors.NewValidationError(err.Error())
 	}
@@ -60,7 +60,7 @@ func (c *TaskController) CloudTargets(decrypt bcc.Decryptor) http.HandlerFunc {
 			helpers.WriteErrorStatus(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		cfg, err := bcc.Parse(inv.Inventory)
+		cfg, err := bcc.Resolve(c.store, inv)
 		if err != nil {
 			helpers.WriteErrorStatus(w, err.Error(), http.StatusBadRequest)
 			return
@@ -75,7 +75,7 @@ func (c *TaskController) CloudTargets(decrypt bcc.Decryptor) http.HandlerFunc {
 		}
 		if !cfg.Demo && r.URL.Query().Get("stream") == "1" {
 			user := helpers.UserFromContext(r)
-			revision := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%d/%d/%s", user.ID, project.ID, tpl.ID, inv.ID, inv.Inventory))))
+			revision := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%d/%d/%s/%v", user.ID, project.ID, tpl.ID, inv.ID, inv.Inventory, cfg.Accounts))))
 			streamTargets(w, r, cfg, revision, func(retry *int, emit func(bcc.SourceResult) error) error {
 				return bcc.Stream(r.Context(), cfg, project.ID, c.store, decrypt, retry, emit)
 			})
@@ -102,7 +102,7 @@ func (c *TaskController) checkCloudTask(tpl db.Template, task db.Task) error {
 		return err
 	}
 	if inv.Type == db.InventoryBCC {
-		if _, err = bcc.Selection(task, tpl, inv); err != nil {
+		if _, err = bcc.Selection(task, tpl, inv, c.store); err != nil {
 			return common_errors.NewValidationError(err.Error())
 		}
 	} else if task.Params["bcc_targets"] != nil {

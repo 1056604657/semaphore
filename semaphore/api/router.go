@@ -364,6 +364,9 @@ func Route(
 
 	projectUserAPI := authenticatedAPI.PathPrefix("/project/{project_id}").Subrouter()
 	projectUserAPI.Use(projects.ProjectMiddleware, projects.GetMustCanMiddleware(db.CanManageProjectResources))
+	projectUserAPI.Path("/cloud-accounts").HandlerFunc(projects.CloudAccounts).Methods("GET", "PUT")
+	projectUserAPI.Path("/cloud-assets").HandlerFunc(projects.ProjectAssets(encryptionService)).Methods("GET", "POST")
+	projectUserAPI.Path("/cloud-assets/{asset_key}/packages").HandlerFunc(projects.ProjectPackages).Methods("GET")
 	projectUserAPI.Path("/rocky").HandlerFunc(projects.RockyCatalog).Methods("GET", "POST")
 	projectUserAPI.Path("/rocky/impact").HandlerFunc(projects.RockyImpact).Methods("POST")
 	projectUserAPI.Path("/rocky/daily").HandlerFunc(projects.RockyDaily).Methods("GET", "PUT")

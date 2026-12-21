@@ -55,6 +55,12 @@ export default {
         title: 'Templates',
         icon: 'check-all',
       }, {
+        slug: 'cloud_accounts',
+        title: this.$t('bcc.directory'),
+        icon: 'cloud-outline',
+        path: 'assets',
+        pageless: true,
+      }, {
         slug: 'inventories',
         title: 'Inventories',
         icon: 'monitor-multiple',

@@ -16,3 +16,14 @@ type AssetConflict struct{}
 
 func (AssetConflict) Error() string        { return "inventory assets changed during update" }
 func (AssetConflict) Is(target error) bool { return target == ErrInvalidOperation }
+
+type CloudPackages struct {
+	TaskID  int
+	Payload string
+}
+
+type CloudStore interface {
+	GetCloudState(project int, kind string) (AssetSnapshot, error)
+	SaveCloudState(project int, kind string, state AssetSnapshot, inv *Inventory, packages map[string]CloudPackages) error
+	GetCloudPackages(project int, key string, task int) (string, error)
+}

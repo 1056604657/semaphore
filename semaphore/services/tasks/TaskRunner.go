@@ -541,7 +541,7 @@ func (t *TaskRunner) prepareCloudInventory() error {
 	if err != nil || inv.Inventory != t.Inventory.Inventory {
 		return errors.New("BCC inventory changed")
 	}
-	targets, err := bcc.Selection(t.Task, tpl, inv)
+	targets, err := bcc.Selection(t.Task, tpl, inv, t.pool.store)
 	if err != nil {
 		return err
 	}

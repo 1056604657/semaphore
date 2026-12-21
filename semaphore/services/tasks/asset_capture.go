@@ -39,7 +39,7 @@ func (t *TaskRunner) configureAssetCapture(local *LocalExecutor, inv db.Inventor
 		return
 	}
 	local.assetCapture.save = func(data map[string]assets.Observation) error {
-		return assets.Record(t.pool.store, inv, t.Task, hosts, at, data)
+		return assets.Record(t.pool.store, inv, t.Task, bcc.Result{Hosts: hosts, VerifiedAccounts: result.VerifiedAccounts}, at, data)
 	}
 }
 

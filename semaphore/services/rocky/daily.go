@@ -117,7 +117,7 @@ func binding(store db.Store, project, user, id int) (db.Inventory, string, error
 		return db.Inventory{}, "", db.ErrInvalidOperation
 	}
 	inv, err := store.GetInventory(project, *tpl.InventoryID)
-	cfg, parseErr := bcc.Parse(inv.Inventory)
+	cfg, parseErr := bcc.Resolve(store, inv)
 	if err != nil || inv.Type != db.InventoryBCC || inv.SSHKeyID == nil || inv.RunnerTag != nil || parseErr != nil || cfg.Demo {
 		return inv, "", db.ErrInvalidOperation
 	}
@@ -454,34 +454,12 @@ func (s Scheduler) execute(ctx context.Context, project, i int, d *Daily, step *
 		}
 		return "queued", nil
 	case AssetsStep:
-		var q db.RetrieveQueryParams
-		q.Ownership.WithoutOwnerOnly = true
-		invs, err := s.Store.GetInventories(project, q, []db.InventoryType{db.InventoryBCC})
+		snap, err := assets.SyncProject(ctx, s.Store, project, s.Decrypt, user.ID)
 		if err != nil {
 			return "failed", nil
 		}
-		count := 0
-		for _, inv := range invs {
-			cfg, e := bcc.Parse(inv.Inventory)
-			if e != nil {
-				step.Partial = true
-				continue
-			}
-			if cfg.Demo {
-				continue
-			}
-			snap, e := assets.Sync(ctx, s.Store, inv, s.Decrypt, user.ID)
-			if e != nil || len(snap.Failed) > 0 {
-				step.Partial = true
-			}
-			if e == nil {
-				count++
-			}
-		}
-		if count == 0 {
-			return "failed", nil
-		}
-		if step.Partial {
+		if len(snap.Failed) > 0 {
+			step.Partial = true
 			return "partial", nil
 		}
 		return "success", nil
@@ -490,18 +468,33 @@ func (s Scheduler) execute(ctx context.Context, project, i int, d *Daily, step *
 		if manual {
 			templates, bindings = d.Manual.Templates, d.Manual.Bindings
 		}
+		seen := map[string]bool{}
+		fleet, _, err := assets.LoadFleet(s.Store, project)
+		if err != nil {
+			return "failed", nil
+		}
 		for _, id := range templates {
 			inv, hash, err := binding(s.Store, project, user.ID, id)
 			if err != nil || hash != bindings[id] {
 				step.Partial = true
 				continue
 			}
-			snapshot, err := assets.Read(s.Store, inv)
+			cfg, err := bcc.Resolve(s.Store, inv)
 			if err != nil {
 				step.Partial = true
 				continue
 			}
-			task, partial := inspectionTask(project, id, hash, snapshot, time.Now())
+			snapshot := fleet.View(cfg)
+			for k := range snapshot.Rows {
+				if seen[k] {
+					delete(snapshot.Rows, k)
+				}
+			}
+			if len(snapshot.Rows) == 0 && len(snapshot.Failed) == 0 {
+				continue
+			}
+			now := time.Now()
+			task, partial := inspectionTask(project, id, hash, snapshot, now)
 			if partial {
 				step.Partial = true
 			}
@@ -517,6 +510,11 @@ func (s Scheduler) execute(ctx context.Context, project, i int, d *Daily, step *
 				step.Partial = true
 				continue
 			}
+			for k, h := range snapshot.Rows {
+				if eligible(snapshot, h, now) {
+					seen[k] = true
+				}
+			}
 			step.Tasks = append(step.Tasks, queued.ID)
 		}
 		if len(step.Tasks) == 0 {
@@ -529,6 +527,10 @@ func (s Scheduler) execute(ctx context.Context, project, i int, d *Daily, step *
 	return "failed", nil
 }
 
+func eligible(snap assets.Snapshot, h *assets.Asset, now time.Time) bool {
+	return h.State == "current" && h.Status == "Running" && h.Blocked == "" && snap.Current(h.Account+" / "+h.Region, now)
+}
+
 func inspectionTask(project, id int, hash string, snap assets.Snapshot, now time.Time) (*db.Task, bool) {
 	if snap.Synced == nil || snap.Synced.After(now) || now.Sub(*snap.Synced) > 24*time.Hour || snap.Demo {
 		return nil, true
@@ -537,7 +539,7 @@ func inspectionTask(project, id int, hash string, snap assets.Snapshot, now time
 	var names []string
 	var targets []bcc.Target
 	for _, h := range snap.Rows {
-		if h.State != "current" || h.Status != "Running" || h.Blocked != "" || slices.Contains(snap.Failed, h.Account+" / "+h.Region) {
+		if !eligible(snap, h, now) {
 			partial = true
 			continue
 		}

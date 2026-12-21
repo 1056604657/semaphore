@@ -81,23 +81,42 @@ func TestProjectReview(t *testing.T) {
 	host := bcc.Host{Target: bcc.Target{Account: "A", Region: "bj", ID: "id1", Hostname: "web"}, Status: "Running"}
 	data := map[string]assets.Observation{"web": {SSH: "reachable", Facts: &assets.Facts{OS: "Rocky", Version: "9.4", Arch: "x86_64"},
 		Packages: []assets.Package{{Name: "example", Version: "0:1-1", Arch: "x86_64", Vendor: "Rocky Linux"}}}}
-	require.NoError(t, assets.Record(d, inv, task, []bcc.Host{host}, now, data))
+	require.NoError(t, assets.Record(d, inv, task, bcc.Result{Hosts: []bcc.Host{host}, VerifiedAccounts: []bcc.Account{{Name: "A", Region: "bj", KeyID: 1}}}, now, data))
 	a := db.RockyAdvisory{Major: 9, Fixes: []db.RockyFix{{Name: "example", Version: "0:2-1", Arch: "x86_64"}}}
 	report, err := Review(t.Context(), d, p.ID, a)
 	require.NoError(t, err)
 	require.Len(t, report.Rows, 1)
 	assert.Equal(t, "review", report.Rows[0].State)
 	assert.Len(t, report.Missing, 2)
-	raw, err := d.GetAssetSnapshot(p.ID, inv.ID)
+	fleet, raw, err := assets.LoadFleet(d, p.ID)
 	require.NoError(t, err)
-	var snap assets.Snapshot
-	require.NoError(t, json.Unmarshal([]byte(raw.Payload), &snap))
-	snap.Synced = &now
-	snap.Failed = []string{"B / bj"}
-	body, err := json.Marshal(snap)
-	require.NoError(t, err)
-	raw.Payload = string(body)
-	require.NoError(t, d.SaveAssetSnapshot(inv, raw, nil, 0))
+	save := func(at time.Time, failed string) {
+		for _, id := range []string{"1/bj", "2/bj"} {
+			part := fleet[id]
+			part.Synced = &at
+			part.Failed = nil
+			if id == failed {
+				part.Failed = []string{"failed"}
+			}
+			fleet[id] = part
+		}
+		body, e := json.Marshal(fleet)
+		require.NoError(t, e)
+		raw.Payload = string(body)
+		require.NoError(t, d.SaveCloudState(p.ID, "assets", raw, &inv, nil))
+		raw.Revision++
+	}
+	save(now, "2/bj")
+	// A second inventory with another display name and an all-accounts
+	// inventory must not suppress a matching host or count it twice.
+	for name, config := range map[string]string{
+		"single":  `{"accounts":[{"name":"alias","region":"bj","key_id":1}]}`,
+		"all":     `{"accounts":[{"name":"A","region":"bj","key_id":1},{"name":"B","region":"bj","key_id":2}]}`,
+		"dynamic": `{"all_accounts":true}`,
+	} {
+		_, err = d.CreateInventory(db.Inventory{ProjectID: p.ID, Name: name, Type: db.InventoryBCC, Inventory: config})
+		require.NoError(t, err)
+	}
 	report, err = Review(t.Context(), d, p.ID, a)
 	require.NoError(t, err)
 	assert.Equal(t, 2, report.Sources)
@@ -132,17 +151,11 @@ func TestProjectReview(t *testing.T) {
 	assert.Empty(t, result.Rows)
 	assert.Empty(t, result.Groups)
 	for _, syncAt := range []time.Time{now, now.Add(time.Hour), now.Add(-25 * time.Hour)} {
-		snap.Synced = &syncAt
-		snap.Failed = nil
+		failed := ""
 		if syncAt.Equal(now) {
-			snap.Failed = []string{"A / bj"}
+			failed = "1/bj"
 		}
-		body, err = json.Marshal(snap)
-		require.NoError(t, err)
-		raw, err = d.GetAssetSnapshot(p.ID, inv.ID)
-		require.NoError(t, err)
-		raw.Payload = string(body)
-		require.NoError(t, d.SaveAssetSnapshot(inv, raw, nil, 0))
+		save(syncAt, failed)
 		report, err = Review(t.Context(), d, p.ID, a)
 		require.NoError(t, err)
 		require.Len(t, report.Rows, 1)
@@ -157,4 +170,17 @@ func TestProjectReview(t *testing.T) {
 	report, err = Review(t.Context(), d, other.ID, a)
 	require.NoError(t, err)
 	assert.Empty(t, report.Rows)
+}
+
+func TestKernelRebootIsNotAnotherMissingUpdate(t *testing.T) {
+	pkg := func(name, version string) assets.Package {
+		return assets.Package{Name: name, Arch: "x86_64", Version: version, Vendor: "Rocky Linux"}
+	}
+	row := assessPackages(Host{Kernel: "1-1.x86_64"}, []assets.Package{
+		pkg("kernel-core", "0:1-1"), pkg("kernel-core", "0:2-1"), pkg("example", "0:1-1"),
+	}, fixIndex{"kernel-core/x86_64": {Version: "0:2-1"}, "example/x86_64": {Version: "0:2-1"}})
+	assert.Equal(t, "below", row.State)
+	require.Len(t, row.Evidence, 3)
+	assert.Equal(t, "reboot", row.Evidence[0].State)
+	assert.Equal(t, "below", row.Evidence[2].State)
 }

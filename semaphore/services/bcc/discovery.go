@@ -26,6 +26,8 @@ type Account struct {
 	KeyID  int    `json:"key_id"`
 }
 type Config struct {
+	All         bool      `json:"all_accounts,omitempty"`
+	SourceIDs   []string  `json:"source_ids,omitempty"`
 	Demo        bool      `json:"demo"`
 	Accounts    []Account `json:"accounts"`
 	Concurrency int       `json:"concurrency,omitempty"`
@@ -36,7 +38,16 @@ func Parse(raw string) (Config, error) {
 	invalid := errors.New("invalid BCC accounts: choose demo or 1–100 distinct account/region pairs with project credentials")
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&cfg) != nil || decoder.Decode(new(any)) != io.EOF || len(cfg.Accounts) > 100 || cfg.Demo != (len(cfg.Accounts) == 0) {
+	if decoder.Decode(&cfg) != nil || decoder.Decode(new(any)) != io.EOF || len(cfg.Accounts) > 100 || len(cfg.SourceIDs) > 100 {
+		return Config{}, invalid
+	}
+	modes := 0
+	for _, mode := range []bool{cfg.Demo, cfg.All, len(cfg.SourceIDs) > 0, len(cfg.Accounts) > 0} {
+		if mode {
+			modes++
+		}
+	}
+	if modes != 1 {
 		return Config{}, invalid
 	}
 	if cfg.Concurrency < 1 || cfg.Concurrency > 20 {
@@ -75,10 +86,11 @@ type Host struct {
 	Blocked string   `json:"blocked,omitempty"`
 }
 type Result struct {
-	Hosts  []Host   `json:"hosts"`
-	Failed []string `json:"failed"`
-	Total  int      `json:"total"`
-	Demo   bool     `json:"demo"`
+	VerifiedAccounts []Account `json:"-"`
+	Hosts            []Host    `json:"hosts"`
+	Failed           []string  `json:"failed"`
+	Total            int       `json:"total"`
+	Demo             bool      `json:"demo"`
 }
 
 type KeyStore interface {
@@ -108,20 +120,24 @@ func liveFetcher(projectID int, store KeyStore, decrypt Decryptor) fetcher {
 }
 
 func Discover(ctx context.Context, inv db.Inventory, store KeyStore, decrypt Decryptor) (Result, error) {
-	cfg, err := Parse(inv.Inventory)
+	cfg, err := Resolve(store, inv)
 	if err != nil {
 		return Result{}, err
 	}
 	if cfg.Demo {
 		return demo(), nil
 	}
-	return collect(ctx, cfg, liveFetcher(inv.ProjectID, store, decrypt)), nil
+	return DiscoverConfig(ctx, cfg, inv.ProjectID, store, decrypt), nil
+}
+
+func DiscoverConfig(ctx context.Context, cfg Config, project int, store KeyStore, decrypt Decryptor) Result {
+	return collect(ctx, cfg, liveFetcher(project, store, decrypt))
 }
 
 // DiscoverSelected is the dispatch path. Never fall back to all sources or accept
 // credentials, endpoints or unconfigured account/region pairs from task parameters.
 func DiscoverSelected(ctx context.Context, inv db.Inventory, targets []Target, store KeyStore, decrypt Decryptor) (Result, error) {
-	cfg, err := Parse(inv.Inventory)
+	cfg, err := Resolve(store, inv)
 	if err != nil {
 		return Result{}, err
 	}
@@ -131,6 +147,7 @@ func DiscoverSelected(ctx context.Context, inv db.Inventory, targets []Target, s
 	}
 	cfg.Accounts = sources
 	result := collect(ctx, cfg, liveFetcher(inv.ProjectID, store, decrypt))
+	result.VerifiedAccounts = sources
 	if len(result.Failed) > 0 {
 		return Result{}, errors.New("could not verify selected BCC accounts")
 	}

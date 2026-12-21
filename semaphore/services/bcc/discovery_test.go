@@ -64,7 +64,7 @@ func TestPartialAndSelection(t *testing.T) {
 	tpl := db.Template{App: db.AppAnsible, ProjectID: 1, InventoryID: new(3), TaskParams: db.MapStringAnyField{"allow_override_limit": true}}
 	inv := db.Inventory{ID: 3, ProjectID: 1, Type: db.InventoryBCC, Inventory: `{"accounts":[{"name":"one","region":"bj","key_id":3}]}`}
 	task := db.Task{Params: db.MapStringAnyField{"limit": []string{"web-01"}, "bcc_targets": []Target{wanted}}}
-	selected, err := Selection(task, tpl, inv)
+	selected, err := Selection(task, tpl, inv, nil)
 	require.NoError(t, err)
 	data, err := Inventory(selected, result)
 	require.NoError(t, err)
@@ -73,11 +73,11 @@ func TestPartialAndSelection(t *testing.T) {
 	assert.NotContains(t, data, "private error")
 	wanted.Provider = "volcengine"
 	task.Params["bcc_targets"] = []Target{wanted}
-	_, err = Selection(task, tpl, inv)
+	_, err = Selection(task, tpl, inv, nil)
 	require.ErrorContains(t, err, "only accepts BCC")
 	wanted.Provider = "bcc"
 	task.Params["bcc_targets"] = []Target{wanted}
-	selected, err = Selection(task, tpl, inv)
+	selected, err = Selection(task, tpl, inv, nil)
 	require.NoError(t, err)
 	_, err = Inventory(selected, result)
 	require.NoError(t, err)
@@ -85,12 +85,12 @@ func TestPartialAndSelection(t *testing.T) {
 	_, err = Inventory(selected, result)
 	require.Error(t, err)
 	task.Params["limit"] = []string{"all"}
-	_, err = Selection(task, tpl, inv)
+	_, err = Selection(task, tpl, inv, nil)
 	require.Error(t, err)
-	_, err = Selection(db.Task{}, tpl, inv)
+	_, err = Selection(db.Task{}, tpl, inv, nil)
 	require.Error(t, err)
 	inv.Inventory = `{"demo":true}`
-	_, err = Selection(task, tpl, inv)
+	_, err = Selection(task, tpl, inv, nil)
 	require.ErrorContains(t, err, "demo")
 }
 

@@ -21,6 +21,7 @@ type Evidence struct {
 	State     string `json:"state"`
 }
 type Host struct {
+	AssetKey  string     `json:"asset_key,omitempty"`
 	Inventory string     `json:"inventory"`
 	Hostname  string     `json:"hostname"`
 	IP        string     `json:"ip"`
@@ -102,9 +103,13 @@ func loadHost(store db.AssetStore, inv db.Inventory, key string, h *assets.Asset
 		row.Reason = "otherOS"
 		return row, 0, nil
 	}
-	raw, err := store.GetAssetPackages(inv.ProjectID, inv.ID, key, h.PackageTask)
+	raw, err := assets.Packages(store, inv, key, h)
 	var packages []assets.Package
 	if err != nil || json.Unmarshal([]byte(raw), &packages) != nil || len(packages) != h.PackageCount {
+		row.Reason = "noRPM"
+		return row, 0, nil
+	}
+	if slices.ContainsFunc(packages, func(p assets.Package) bool { return p.Name == "" || p.Version == "" || p.Arch == "" }) {
 		row.Reason = "noRPM"
 		return row, 0, nil
 	}
@@ -162,7 +167,9 @@ func assessPackages(row Host, packages []assets.Package, fixes fixIndex) Host {
 			if e.State != "below" {
 				continue
 			}
-			if (e.Name == "kernel" || strings.HasPrefix(e.Name, "kernel-modules")) && repaired[e.Name+"/"+e.Arch] {
+			if e.Name == "kernel-core" && oldRunning {
+				row.Evidence[i].State = "reboot"
+			} else if (e.Name == "kernel" || strings.HasPrefix(e.Name, "kernel-modules")) && repaired[e.Name+"/"+e.Arch] {
 				row.Evidence[i].State = "inactive"
 			} else if e.Name != "kernel-core" {
 				below = true
@@ -170,7 +177,7 @@ func assessPackages(row Host, packages []assets.Package, fixes fixIndex) Host {
 		}
 	}
 	switch {
-	case below || core && !currentKernel && !uncertain:
+	case below || oldRunning && !currentKernel || core && !currentKernel && !uncertain:
 		row.State = "below"
 		if core && !currentKernel {
 			for i, e := range row.Evidence {
@@ -205,51 +212,40 @@ func Review(ctx context.Context, store db.Store, project int, a db.RockyAdvisory
 
 func walkHosts(ctx context.Context, store db.Store, project int, visit func(db.Inventory, string, *assets.Asset, time.Time, int) Host) (Report, error) {
 	r := Report{At: time.Now().UTC(), Rows: []Host{}, Missing: []string{}}
-	var params db.RetrieveQueryParams
-	params.Ownership.WithoutOwnerOnly = true
-	inventories, err := store.GetInventories(project, params, []db.InventoryType{db.InventoryBCC})
+	d, err := bcc.Accounts(store, project)
 	if err != nil {
 		return r, err
 	}
-
-	seen := map[string]int{}
-	for _, inv := range inventories {
-		cfg, err := bcc.Parse(inv.Inventory)
-		if err != nil {
-			r.Missing = append(r.Missing, inv.Name)
-			continue
+	f, _, err := assets.LoadFleet(store, project)
+	if err != nil {
+		return r, err
+	}
+	cfg := d.ProjectConfig()
+	snap := f.View(cfg)
+	r.Sources = len(cfg.Accounts)
+	r.Missing = append(r.Missing, d.Invalid...)
+	for _, a := range cfg.Accounts {
+		source := a.Name + " / " + a.Region
+		inv := db.Inventory{ProjectID: project, Name: d.Origins[a.SourceID()]}
+		fresh := snap.Current(source, r.At)
+		if !fresh {
+			r.Missing = append(r.Missing, inv.Name+" / "+source)
 		}
-		if cfg.Demo {
-			continue
-		}
-		snapshot, err := assets.Read(store, inv)
-		if err != nil {
-			return r, err
-		}
-		r.Sources += len(cfg.Accounts)
-		stale := snapshot.Synced == nil || snapshot.Synced.After(r.At) || r.At.Sub(*snapshot.Synced) > 24*time.Hour
-		current := make(map[string]bool, len(cfg.Accounts))
-		for _, acc := range cfg.Accounts {
-			source := acc.Name + " / " + acc.Region
-			current[source] = !stale && !slices.Contains(snapshot.Failed, source)
-			if !current[source] {
-				r.Missing = append(r.Missing, inv.Name+" / "+source)
+		for key, h := range snap.Rows {
+			if h.Region != a.Region || h.Account != a.Name {
+				continue
 			}
-		}
-		for key, h := range snapshot.Rows {
 			if err = ctx.Err(); err != nil {
 				return r, err
 			}
-			if i, ok := seen[key]; ok {
-				r.Rows[i].State, r.Rows[i].Reason = "review", "duplicate"
-				continue
+			if !fresh {
+				h.State = "unknown"
 			}
 			row := visit(inv, key, h, r.At, len(r.Rows))
-			if !current[h.Account+" / "+h.Region] {
-				row.Evidence = []Evidence{}
+			row.AssetKey = key
+			if !fresh {
 				row.State, row.Reason = "review", "staleCloud"
 			}
-			seen[key] = len(r.Rows)
 			r.Rows = append(r.Rows, row)
 		}
 	}

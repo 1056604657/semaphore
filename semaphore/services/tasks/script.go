@@ -40,7 +40,7 @@ func (t *TaskRunner) runScript(username string) {
 		fail("Unavailable or previously started script")
 		return
 	}
-	selected, err := bcc.Selection(t.Task, t.Template, t.Inventory)
+	selected, err := bcc.Selection(t.Task, t.Template, t.Inventory, store)
 	if err != nil || !slices.EqualFunc(selected, req.Targets, func(a, b bcc.Target) bool { b.Provider = ""; return a == b }) {
 		fail("Script target mismatch")
 		return

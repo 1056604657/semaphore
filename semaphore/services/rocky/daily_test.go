@@ -1,6 +1,9 @@
 package rocky
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -169,4 +172,81 @@ func TestInspectionBindingRevocation(t *testing.T) {
 	store.tpl.Playbook = "playbooks/inspection.yml"
 	store.inv.Inventory = `{"accounts":[{"name":"B","region":"bj","key_id":8}]}`
 	assert.False(t, AuthorizedInspection(store, task, &store.inv))
+}
+
+type fleetStore struct{ *dailyStore }
+
+func (s *fleetStore) GetTemplate(project, id int) (db.Template, error) {
+	return db.Template{ID: id, ProjectID: project, InventoryID: &id, App: db.AppAnsible, Playbook: "inspection.yml", TaskParams: db.MapStringAnyField{"allow_override_limit": true}}, nil
+}
+func TestInspectionQueuesOverlapsOnlyOnce(t *testing.T) {
+	s := &fleetStore{&dailyStore{sql.InitConfigCreateTestStore(), true}}
+	p, err := s.CreateProject(db.Project{Name: "Shared inspection"})
+	require.NoError(t, err)
+	now := time.Now().UTC()
+	ssh, err := s.CreateAccessKey(db.AccessKey{Name: "SSH", ProjectID: &p.ID, Type: db.AccessKeySSH, Owner: db.AccessKeyShared})
+	require.NoError(t, err)
+	d := Daily{}
+	for _, cfg := range []string{
+		`{"accounts":[{"key_id":1,"name":"A","region":"bj"}]}`,
+		`{"accounts":[{"key_id":1,"name":"alias","region":"bj"},{"key_id":2,"name":"B","region":"bj"}]}`,
+		`{"all_accounts":true}`,
+	} {
+		inv, e := s.CreateInventory(db.Inventory{ProjectID: p.ID, Name: fmt.Sprint(len(d.Templates)), Type: db.InventoryBCC, Inventory: cfg})
+		require.NoError(t, e)
+		inv.SSHKeyID = &ssh.ID
+		require.NoError(t, s.UpdateInventory(inv))
+		d.Templates = append(d.Templates, inv.ID)
+	}
+	d.Bindings, err = scope(s, p.ID, 1, d.Templates)
+	require.NoError(t, err)
+	f := assets.Fleet{}
+	for _, n := range []string{"1", "2"} {
+		h := &assets.Asset{State: "current", Host: bcc.Host{Status: "Running", Target: bcc.Target{ID: n, Region: "bj", Hostname: "host-" + n}}}
+		f[n+"/bj"] = assets.Snapshot{Synced: &now, Rows: map[string]*assets.Asset{n: h}}
+	}
+	raw, err := json.Marshal(f)
+	require.NoError(t, err)
+	require.NoError(t, s.SaveCloudState(p.ID, "assets", db.AssetSnapshot{Payload: string(raw)}, nil, nil))
+	for _, ids := range [][]int{d.Templates, {d.Templates[2], d.Templates[0], d.Templates[1]}} {
+		d.Templates = ids
+		var names []string
+		runner := Scheduler{Store: s, Queue: func(_ context.Context, task db.Task, _ db.User) (db.Task, error) {
+			names = append(names, task.Params["limit"].([]string)...)
+			return task, nil
+		}}
+		step := Step{}
+		status, _ := runner.execute(t.Context(), p.ID, InspectionStep, &d, &step, db.User{ID: 1})
+		assert.Equal(t, "queued", status)
+		assert.False(t, step.Partial)
+		assert.ElementsMatch(t, []string{"host-1", "host-2"}, names)
+	}
+}
+
+func TestLostCoverageAcrossReports(t *testing.T) {
+	start := time.Now().UTC().Add(-4 * time.Hour)
+	baseline := Evidence{Name: "lib", Arch: "x86_64", Fixed: "0:2-1"}
+	group := func(hosts ...int) ImpactGroup {
+		return ImpactGroup{Major: 9, CVEs: []string{"example"}, Patches: []Patch{{Evidence: baseline, Hosts: hosts}}}
+	}
+	a, b := Host{AssetKey: "a"}, Host{AssetKey: "b"}
+	first := ImpactReport{Report: Report{At: start, Rows: []Host{a, b}}, Groups: []ImpactGroup{group(0, 1)}}
+	second := ImpactReport{Report: Report{At: start.Add(time.Hour), Rows: []Host{b}}, Groups: []ImpactGroup{group(0)}}
+	second.changes(&first, nil)
+	require.Len(t, second.Pending, 1)
+	assert.Equal(t, []string{"a"}, second.Pending[0].Keys)
+	fixed := assets.Package{Name: "lib", Arch: "x86_64", Version: "0:2-1", Vendor: "Rocky Linux"}
+	later := start.Add(2 * time.Hour)
+	b.At = &later
+	third := ImpactReport{Report: Report{At: later, Rows: []Host{b}}}
+	index := map[int]map[string][]installed{9: {"lib/x86_64": {{host: 0, pkg: fixed}}}}
+	third.changes(&second, index)
+	assert.Empty(t, third.Resolved)
+	assert.Equal(t, []string{"example"}, third.Unknown)
+	a.Account = "new alias"
+	a.At = &later
+	last := ImpactReport{Report: Report{At: later.Add(time.Hour), Rows: []Host{a, b}}}
+	last.changes(&third, index)
+	assert.Empty(t, last.Pending)
+	assert.Equal(t, []string{"example"}, last.Resolved)
 }

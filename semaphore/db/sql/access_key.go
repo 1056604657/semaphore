@@ -3,6 +3,8 @@ package sql
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"slices"
 
 	"github.com/Masterminds/squirrel"
 	"github.com/semaphoreui/semaphore/db"
@@ -20,39 +22,73 @@ func (d *SqlDb) GetAccessKeyRefs(projectID int, keyID int) (refs db.ObjectReferr
 	if err != nil {
 		return
 	}
-	cloud, err := d.GetBCCKeyRefs(projectID, keyID)
+	cloud, managed, err := d.bccRefs(projectID, keyID)
 	if err != nil {
 		return
 	}
 	refs.Inventories = append(refs.Inventories, cloud...)
+	refs.CloudAccounts = managed
 	return
 }
 
-// A BCC account key is referenced inside the inventory JSON, outside of the
-// standard SSH and become foreign keys. Only scan BCC inventories in this project.
+// Both inline inventories and managed cloud accounts refer to keys outside
+// the standard SSH and become foreign keys.
 func (d *SqlDb) GetBCCKeyRefs(projectID, keyID int) ([]db.ObjectReferrer, error) {
+	inventories, managed, err := d.bccRefs(projectID, keyID)
+	return append(inventories, managed...), err
+}
+
+func (d *SqlDb) bccRefs(projectID, keyID int) ([]db.ObjectReferrer, []db.ObjectReferrer, error) {
 	inventories, err := d.GetInventories(projectID, db.RetrieveQueryParams{}, []db.InventoryType{db.InventoryBCC})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var refs []db.ObjectReferrer
+	state, err := d.GetCloudState(projectID, "accounts")
+	if err != nil {
+		return nil, nil, err
+	}
+	type account struct {
+		KeyID  int    `json:"key_id"`
+		Name   string `json:"name"`
+		Region string `json:"region"`
+	}
+	var accounts []account
+	if state.Revision > 0 {
+		if err = json.Unmarshal([]byte(state.Payload), &accounts); err != nil {
+			return nil, nil, err
+		}
+	}
+	var refs, managed []db.ObjectReferrer
+	ids := map[string]bool{}
+	for i, a := range accounts {
+		if a.KeyID == keyID {
+			managed = append(managed, db.ObjectReferrer{ID: i + 1, Name: a.Name + " / " + a.Region})
+			ids[fmt.Sprintf("%d/%s", keyID, a.Region)] = true
+		}
+	}
+	var all []db.ObjectReferrer
 	for _, inv := range inventories {
 		var cfg struct {
-			Accounts []struct {
-				KeyID int `json:"key_id"`
-			} `json:"accounts"`
+			Accounts []account `json:"accounts"`
+			All      bool      `json:"all_accounts"`
+			IDs      []string  `json:"source_ids"`
 		}
 		if err = json.Unmarshal([]byte(inv.Inventory), &cfg); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		for _, a := range cfg.Accounts {
-			if a.KeyID == keyID {
-				refs = append(refs, db.ObjectReferrer{ID: inv.ID, Name: inv.Name})
-				break
-			}
+		ref := db.ObjectReferrer{ID: inv.ID, Name: inv.Name}
+		if cfg.All {
+			all = append(all, ref)
+			continue
+		}
+		if slices.ContainsFunc(cfg.Accounts, func(a account) bool { return a.KeyID == keyID }) || slices.ContainsFunc(cfg.IDs, func(id string) bool { return ids[id] }) {
+			refs = append(refs, ref)
 		}
 	}
-	return refs, nil
+	if len(refs)+len(managed) > 0 {
+		refs = append(refs, all...)
+	}
+	return refs, managed, nil
 }
 
 func (d *SqlDb) GetAccessKeys(projectID int, options db.GetAccessKeyOptions, params db.RetrieveQueryParams) (keys []db.AccessKey, err error) {

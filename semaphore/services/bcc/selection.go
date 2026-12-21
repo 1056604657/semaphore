@@ -19,11 +19,11 @@ func CheckTemplate(tpl db.Template) error {
 
 // Validate before enqueue and again at dispatch. Never use browser-supplied
 // addresses as an inventory without an exact match in fresh project results.
-func Selection(task db.Task, tpl db.Template, inv db.Inventory) ([]Target, error) {
+func Selection(task db.Task, tpl db.Template, inv db.Inventory, store KeyStore) ([]Target, error) {
 	if err := CheckTemplate(tpl); err != nil {
 		return nil, err
 	}
-	cfg, err := Parse(inv.Inventory)
+	cfg, err := Resolve(store, inv)
 	if err != nil {
 		return nil, err
 	}

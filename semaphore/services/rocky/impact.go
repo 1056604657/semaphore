@@ -21,12 +21,26 @@ type ImpactGroup struct {
 	CVEs      []string `json:"cves"`
 	Patches   []Patch  `json:"patches"`
 }
+
+// Retain only the prior thresholds for hosts that have lost coverage.
+// Do not put these entries in the current list of hosts to patch.
+type pendingPatch struct {
+	Major int       `json:"major"`
+	Name  string    `json:"name"`
+	Arch  string    `json:"arch"`
+	Fixed string    `json:"fixed"`
+	CVEs  []string  `json:"cves"`
+	Keys  []string  `json:"keys"`
+	Since time.Time `json:"since"`
+}
+
 type ImpactReport struct {
-	Compared *time.Time `json:"compared,omitempty"`
-	Added    []string   `json:"added,omitempty"`
-	Resolved []string   `json:"resolved,omitempty"`
-	Unknown  []string   `json:"unknown,omitempty"`
-	FeedTime int64      `json:"feed_time,omitempty"`
+	Pending  []pendingPatch `json:"pending,omitempty"`
+	Compared *time.Time     `json:"compared,omitempty"`
+	Added    []string       `json:"added,omitempty"`
+	Resolved []string       `json:"resolved,omitempty"`
+	Unknown  []string       `json:"unknown,omitempty"`
+	FeedTime int64          `json:"feed_time,omitempty"`
 	Report
 	Groups  []ImpactGroup `json:"groups"`
 	Skipped int           `json:"skipped"`
@@ -90,13 +104,16 @@ func impact(ctx context.Context, store db.Store, project int, previous *ImpactRe
 		positions := map[Evidence]int{}
 		for i, pkgs := range matched {
 			row := assessPackages(Host{Kernel: report.Rows[i].Kernel, State: "review"}, pkgs, fixes)
-			if row.State == "reboot" {
+			if row.State == "reboot" && report.Rows[i].State != "review" {
 				report.Rows[i].State = "reboot"
 			}
 			if row.State == "review" {
 				report.Rows[i].State = "review"
 			}
 			for _, e := range row.Evidence {
+				if e.State == "reboot" && report.Rows[i].State != "review" {
+					report.Rows[i].State = "reboot"
+				}
 				if e.State == "vendor" || e.State == "ambiguous" {
 					report.Rows[i].State = "review"
 				}
